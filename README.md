@@ -243,6 +243,24 @@ $ crau-query
 ]
 ```
 
+As the output is plain JSON, it can be filtered with tools like
+[jq](https://jqlang.org/).  For example, to extract the entire trees
+that contain a `pk::derive` event using the X25519 curve:
+
+```console
+$ crau-query | jq '[.[] | select(any(.. | .events? | objects; .name == "pk::derive" and .["pk::curve"] == "X25519"))]'
+```
+
+To gather statistics on which public key algorithms are used most,
+per operation:
+
+```console
+$ crau-query | jq -c '[.. | .events? | objects | select(.name // "" | startswith("pk::")) | {name, algorithm: (.["pk::algorithm"] // .["pk::curve"] // .["pk::group"])}] | group_by(.) | map(.[0] + {count: length}) | sort_by(-.count) | .[]'
+{"name":"pk::verify","algorithm":"RSA","count":1539}
+{"name":"pk::derive","algorithm":"X25519","count":1017}
+{"name":"pk::sign","algorithm":"RSA","count":633}
+```
+
 ## License
 
 - `agent/src/bpf/audit.bpf.c`: GPL-2.0-or-later
