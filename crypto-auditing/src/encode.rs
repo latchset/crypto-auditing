@@ -116,8 +116,8 @@ pub fn new_context(
             header,
         );
         addr_of_mut!((*p).parent).write(parent as _);
-        copy_bytes("origin", &mut *addr_of_mut!((*p).origin), origin)?;
-        addr_of_mut!((*p).origin_size).write(origin.len() as _);
+        copy_bytes("origin", &mut *addr_of_mut!((*p).origin.data), origin)?;
+        addr_of_mut!((*p).origin.size).write(origin.len() as _);
         copy_c_string(
             "executable",
             &mut *addr_of_mut!((*p).executable),

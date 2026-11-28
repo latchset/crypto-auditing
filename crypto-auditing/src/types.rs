@@ -230,6 +230,73 @@ fn format_context_id(context: i64, pid_tgid: u64) -> ContextId {
     result
 }
 
+/// Error returned when a build ID exceeds [`MAX_BUILD_ID_SIZE`]
+#[derive(thiserror::Error, Debug, Clone, PartialEq, Eq)]
+#[error("build ID is too long ({0} > {MAX_BUILD_ID_SIZE} bytes)")]
+pub struct BuildIdTooLong(usize);
+
+/// Build ID of a library, identifying the origin of a context
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BuildId(Vec<u8>);
+
+impl BuildId {
+    fn from_raw(raw: &audit_build_id_st) -> Result<Self, Box<dyn std::error::Error>> {
+        let data = raw
+            .data
+            .get(..raw.size as usize)
+            .ok_or("build ID size out of bounds")?;
+        Ok(Self(data.to_vec()))
+    }
+
+    /// Decodes a build ID from its raw representation,
+    /// `audit_build_id_st`, which is the inverse of
+    /// [`BuildId::to_bytes`]
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, Box<dyn std::error::Error>> {
+        if bytes.len() < std::mem::size_of::<audit_build_id_st>() {
+            return Err("build ID record too short".into());
+        }
+        // SAFETY: `bytes` holds enough bytes for `audit_build_id_st`,
+        // which is valid for any bit pattern
+        let raw = unsafe { std::ptr::read_unaligned(bytes.as_ptr() as *const audit_build_id_st) };
+        Self::from_raw(&raw)
+    }
+
+    /// Encodes the build ID into its raw representation,
+    /// `audit_build_id_st`
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut bytes = vec![0u8; std::mem::size_of::<audit_build_id_st>()];
+        let data = std::mem::offset_of!(audit_build_id_st, data);
+        bytes[data..data + self.0.len()].copy_from_slice(&self.0);
+        let size = std::mem::offset_of!(audit_build_id_st, size);
+        let len = self.0.len() as std::os::raw::c_ulong;
+        bytes[size..size + std::mem::size_of_val(&len)].copy_from_slice(&len.to_ne_bytes());
+        bytes
+    }
+}
+
+impl TryFrom<&[u8]> for BuildId {
+    type Error = BuildIdTooLong;
+
+    fn try_from(data: &[u8]) -> Result<Self, Self::Error> {
+        if data.len() > MAX_BUILD_ID_SIZE as usize {
+            return Err(BuildIdTooLong(data.len()));
+        }
+        Ok(Self(data.to_vec()))
+    }
+}
+
+impl AsRef<[u8]> for BuildId {
+    fn as_ref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl From<BuildId> for Vec<u8> {
+    fn from(build_id: BuildId) -> Self {
+        build_id.0
+    }
+}
+
 impl EventGroup {
     /// Returns a new `EventGroup` with metadata events
     pub fn metadata() -> Self {
@@ -332,9 +399,7 @@ impl EventGroup {
                 let parent = unsafe {
                     format_context_id((*raw_new_context).parent.into(), (*header).pid_tgid.into())
                 };
-                let origin = unsafe {
-                    (&(*raw_new_context).origin)[..(*raw_new_context).origin_size as usize].to_vec()
-                };
+                let origin = BuildId::from_raw(unsafe { &(*raw_new_context).origin })?.into();
                 let executable =
                     unsafe { CStr::from_ptr((&(*raw_new_context).executable).as_ptr()).to_owned() };
                 EventGroup {
@@ -470,5 +535,41 @@ impl EventGroupBuilder {
     /// Returns the built [`EventGroup`]
     pub fn build(mut self) -> EventGroup {
         self.group.take().unwrap()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_build_id() {
+        let build_id = BuildId::try_from(&[0xde, 0xad][..]).unwrap();
+        assert_eq!(build_id.as_ref(), [0xde, 0xad]);
+
+        let bytes = build_id.to_bytes();
+        assert_eq!(bytes.len(), std::mem::size_of::<audit_build_id_st>());
+        assert_eq!(BuildId::from_bytes(&bytes).unwrap(), build_id);
+
+        let empty = BuildId::default();
+        assert_eq!(BuildId::from_bytes(&empty.to_bytes()).unwrap(), empty);
+
+        let max = [0xff; MAX_BUILD_ID_SIZE as usize];
+        let build_id = BuildId::try_from(&max[..]).unwrap();
+        assert_eq!(BuildId::from_bytes(&build_id.to_bytes()).unwrap(), build_id);
+        assert_eq!(
+            BuildId::try_from(&[0; MAX_BUILD_ID_SIZE as usize + 1][..]),
+            Err(BuildIdTooLong(MAX_BUILD_ID_SIZE as usize + 1))
+        );
+
+        // The size must not exceed the data field
+        let mut bytes = BuildId::default().to_bytes();
+        let size = std::mem::offset_of!(audit_build_id_st, size);
+        bytes[size..]
+            .copy_from_slice(&(MAX_BUILD_ID_SIZE as std::os::raw::c_ulong + 1).to_ne_bytes());
+        assert!(BuildId::from_bytes(&bytes).is_err());
+
+        // Truncated input
+        assert!(BuildId::from_bytes(&bytes[..size]).is_err());
     }
 }
