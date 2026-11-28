@@ -37,6 +37,53 @@ impl<'a> Iterator for Ancestors<'a> {
     }
 }
 
+/// Reconstructs the tree of [`Context`]s from a stream of
+/// [`EventGroup`]s.
+///
+/// A context is created by a `NewContext` event, and becomes visible
+/// once its `name` data event is seen; until then it is called
+/// *larval*.  Its parent is determined in one of two ways:
+///
+/// - *explicitly*, when the `NewContext` event names a parent
+///   context ID different from its own; or
+/// - *implicitly*, when the parent is the context itself, which
+///   happens when the instrumented library does not know the
+///   enclosing operation (e.g., `pk::sign` called from within
+///   `tls::sign`).  If a [`Schema`] is set with
+///   [`set_schema`](Self::set_schema), the most recent context with
+///   the same ID which the schema allows as a parent is chosen;
+///   otherwise the most recent context with the same ID is.
+///
+/// Contexts without a parent become *root* contexts.  As events keep
+/// arriving, call [`flush`](Self::flush) periodically to retrieve
+/// the root contexts old enough to be complete and to bound memory
+/// usage, and [`flush_all`](Self::flush_all) at the end of the
+/// stream.
+///
+/// ```
+/// use crypto_auditing::ContextTracker;
+/// use crypto_auditing::types::{Event, EventData, EventGroupBuilder};
+/// use std::time::{Duration, UNIX_EPOCH};
+///
+/// let mut tracker = ContextTracker::new(Some(UNIX_EPOCH));
+/// let group = EventGroupBuilder::new([1; 16])
+///     .start(Duration::from_secs(1))
+///     .end(Duration::from_secs(1))
+///     .event(Event::NewContext {
+///         parent: [0; 16],
+///         origin: Default::default(),
+///         executable: Default::default(),
+///     })
+///     .event(Event::Data {
+///         key: "name".to_string(),
+///         value: EventData::String("tls::handshake".to_string()),
+///     })
+///     .build();
+/// assert_eq!(tracker.handle_event_group(&group), 1);
+///
+/// let contexts: Vec<_> = tracker.flush_all().collect();
+/// assert_eq!(contexts[0].name(), Some("tls::handshake"));
+/// ```
 #[derive(Debug)]
 pub struct ContextTracker {
     all_contexts: Vec<Weak<RefCell<Context>>>,
@@ -53,6 +100,12 @@ pub struct ContextTracker {
 }
 
 impl ContextTracker {
+    /// Creates a new tracker.
+    ///
+    /// `boot_time` is used to convert the timestamps of event groups,
+    /// which are relative to the system boot, to absolute time; if
+    /// `None`, the boot time of the current system is used, which is
+    /// only correct when processing events from the same boot.
     pub fn new(boot_time: Option<SystemTime>) -> Self {
         Self {
             all_contexts: Vec::new(),
@@ -74,7 +127,13 @@ impl ContextTracker {
     }
 
     /// Removes the root contexts started at or before `before`, along
-    /// with their descendants, and returns those within the range
+    /// with their descendants, and returns those within the range set
+    /// with [`set_range`](Self::set_range).
+    ///
+    /// Larval contexts started at or before `before` are discarded.
+    /// Events arriving later for the flushed contexts are no longer
+    /// attached to them, so `before` should leave enough margin for
+    /// the operations in progress to complete.
     pub fn flush(&mut self, before: SystemTime) -> impl Iterator<Item = Context> {
         self.flushed_before = self.flushed_before.max(Some(before));
         self.evict(Some(before))
@@ -386,7 +445,11 @@ impl ContextTracker {
         }
     }
 
-    /// Returns the number of root contexts created from `group`
+    /// Processes the events in `group`, and returns the number of root
+    /// contexts created from it.
+    ///
+    /// Events which cannot be processed (e.g., a `name` event with a
+    /// non-string value) are skipped and reported through `tracing`.
     pub fn handle_event_group(&mut self, group: &EventGroup) -> usize {
         let start = self.resolve_system_time(group.start());
         let end = self.resolve_system_time(group.end());
@@ -406,6 +469,8 @@ impl ContextTracker {
         count
     }
 
+    /// Sets the schema used to infer the parent of contexts created
+    /// without an explicit parent
     pub fn set_schema(&mut self, schema: Schema) {
         self.schema = Some(schema);
     }
@@ -429,10 +494,13 @@ impl ContextTracker {
         }
     }
 
+    /// Returns the number of root contexts currently tracked
     pub fn root_context_count(&self) -> usize {
         self.root_contexts.len()
     }
 
+    /// Returns the number of named contexts currently tracked,
+    /// including root contexts and their descendants
     pub fn context_count(&self) -> usize {
         self.all_contexts.len()
     }

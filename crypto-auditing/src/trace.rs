@@ -4,11 +4,29 @@
 //! Synthesizes the raw ring buffer records that the BPF program in
 //! the agent would emit when an instrumented library hits the USDT
 //! probe points.
+//!
+//! ```
+//! use crypto_auditing::trace::{Process, Trace, Value};
+//! use std::time::Duration;
+//!
+//! # fn main() -> crypto_auditing::trace::Result<()> {
+//! let process = Process::new(1234, &[0xde, 0xad], "/usr/bin/gnutls-cli");
+//! let mut trace = Trace::new(1_700_000_000, Duration::from_secs(10));
+//! trace.span(&process, 1, 1, "tls::handshake", &[
+//!     ("tls::protocol_version", Value::Word(0x0304)),
+//! ])?;
+//! trace.release_context(&process, 1);
+//! let log = trace.to_log_file()?;
+//! # assert!(!log.is_empty());
+//! # Ok(())
+//! # }
+//! ```
 
 use crate::encode::{self, EncodeError, Header};
 use crate::types::EventGroup;
 use std::time::Duration;
 
+/// Error returned when synthesizing a trace
 #[derive(thiserror::Error, Debug)]
 pub enum TraceError {
     #[error("unable to encode record: {0}")]
@@ -19,6 +37,7 @@ pub enum TraceError {
     Parse(String),
 }
 
+/// Result type of this module
 pub type Result<T> = std::result::Result<T, TraceError>;
 
 /// An instrumented library loaded in a process
@@ -43,7 +62,9 @@ impl Process {
 
 /// Value of a data event
 pub enum Value {
+    /// Integer value, recorded with the `word_data` probe
     Word(i64),
+    /// String value, recorded with the `string_data` probe
     String(&'static str),
 }
 
