@@ -5,7 +5,7 @@ COMMENT = _{
     | "/*" ~ (!"*/" ~ ANY)* ~ "*/"
 }
 
-ident = @{ (ASCII_ALPHANUMERIC | "_" | "-")* }
+ident = @{ (ASCII_ALPHANUMERIC | "_" | "-")+ }
 
 ty = {
     "string"
