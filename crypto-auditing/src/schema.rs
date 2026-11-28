@@ -431,4 +431,104 @@ mod tests {
         assert!(!builtin.is_parent(&Name::new("tls", "sign"), &Name::new("pk", "encapsulate")));
         assert!(!builtin.is_parent(&Name::new("pk", "verify"), &Name::new("pk", "verify")));
     }
+
+    const SCHEMA: &str = r#"
+    /* Comments are allowed */
+    scope a {
+      context a1, a2 {
+        k: uint16;
+        context nested {
+          allowed_children nested2;
+        }
+        context nested2 {}
+        allowed_children b::*;
+      }
+    }
+
+    scope b {
+      context b1 {
+        context b1_nested {}
+      }
+      context b2 {}
+    }
+    "#;
+
+    #[test]
+    fn test_parse() {
+        let schema = Schema::parse(SCHEMA).expect("unable to parse schema");
+        assert_eq!(schema.scopes.len(), 2);
+
+        // Multiple names are expanded to separate contexts
+        let a = &schema.scopes[0];
+        assert_eq!(a.name, "a");
+        let names: Vec<_> = a.context_events.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["a1", "a2"]);
+        for context in &a.context_events {
+            assert!(matches!(
+                &context.events[0],
+                Event::DataEvent(DataEvent { name, ty: DataType::UInt16 }) if name == "k"
+            ));
+            assert_eq!(context.events.len(), 3);
+        }
+    }
+
+    #[test]
+    fn test_parse_valid() {
+        for data in [
+            "",
+            "scope a {}",
+            "scope a { context b {} }",
+            "scope a { context b { context c {} } }",
+            "scope a { context b { allowed_children c; } }",
+        ] {
+            assert!(Schema::parse(data).is_ok(), "{data} should be accepted");
+        }
+    }
+
+    #[test]
+    fn test_parse_invalid() {
+        for data in [
+            "scope",
+            "scope a {",
+            "scope a { context b { k: float; } }",
+            "scope a { context b { k: string } }",
+            "scope a { context b { allowed_children; } }",
+            "context b {}",
+            // Names must not be empty
+            "scope { context b {} }",
+            "scope a { context {} }",
+            "scope a { context b { : string; } }",
+        ] {
+            assert!(Schema::parse(data).is_err(), "{data} should be rejected");
+        }
+    }
+
+    #[test]
+    fn test_is_parent_patterns() {
+        let schema = Schema::parse(SCHEMA).expect("unable to parse schema");
+
+        // Nested contexts, but not transitively
+        assert!(schema.is_parent(&Name::new("a", "a1"), &Name::new("a", "nested")));
+        assert!(schema.is_parent(&Name::new("a", "a2"), &Name::new("a", "nested")));
+        assert!(!schema.is_parent(&Name::new("a", "a1"), &Name::new("a", "a1")));
+
+        // A pattern without scope refers to the enclosing scope
+        assert!(schema.is_parent(&Name::new("a", "nested"), &Name::new("a", "nested2")));
+        assert!(!schema.is_parent(&Name::new("a", "nested"), &Name::new("b", "nested2")));
+
+        // A wildcard matches only the top-level contexts of the scope
+        assert!(schema.is_parent(&Name::new("a", "a1"), &Name::new("b", "b1")));
+        assert!(schema.is_parent(&Name::new("a", "a2"), &Name::new("b", "b2")));
+        assert!(!schema.is_parent(&Name::new("a", "a1"), &Name::new("b", "b1_nested")));
+        assert!(!schema.is_parent(&Name::new("a", "nested"), &Name::new("b", "b1")));
+    }
+
+    #[test]
+    fn test_name() {
+        let name = Name::try_from("tls::handshake").unwrap();
+        assert_eq!(name, Name::new("tls", "handshake"));
+        assert_eq!(name.to_string(), "tls::handshake");
+        assert_eq!(Name::try_from("handshake"), Err(NameParseError {}));
+        assert_eq!(Name::try_from("a::b::c"), Err(NameParseError {}));
+    }
 }
