@@ -121,6 +121,18 @@ notify data events:
 - `blob_data(context, key, value, value_size)`: indicates an event
   with a binary blob value
 
+If the value of a string data event is NULL, the agent silently skips
+the event; this also applies to the string entries in the extended
+probe points described below. This is intentional: in library
+instrumentation, a string value is often looked up from a table or
+returned by a function that may yield NULL when the information is
+not available (e.g., the hash algorithm is not yet determined), and
+skipping such events lets the library pass the value as is, without
+requiring an explicit NULL check on the library side. Note that this
+does not apply to blob data events: a blob value of zero size is
+recorded without reading the value pointer, while a NULL pointer with
+a non-zero size is treated as an error.
+
 Since contexts are typically pointers to allocated objects, the same
 value may be reused for an unrelated context once the original object
 is freed. `release_context` allows the library to explicitly declare
