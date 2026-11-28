@@ -1,6 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2022-2023 The crypto-auditing developers.
 
+//! Data model of the events emitted by the crypto-auditing agent.
+//!
+//! An instrumented library reports what it is doing through USDT
+//! probe points, which the agent captures as raw records.  Each
+//! record is converted to an [`EventGroup`], consisting of the
+//! context ID the record belongs to, timestamps, and a list of
+//! [`Event`]s.  Consecutive groups for the same context may be
+//! merged with [`EventGroup::coalesce`].
+//!
+//! A [`Context`] is the reconstructed view of a single operation
+//! (e.g., a TLS handshake), as produced by
+//! [`ContextTracker`](crate::ContextTracker): it collects the data
+//! events reported for the operation, and the nested operations
+//! performed in the course of it.
+//!
+//! This module also re-exports the raw record definitions
+//! (`audit_*_st`) shared with the BPF program, generated from
+//! `audit.h` with bindgen.
+
 use serde::{Deserialize, Serialize, ser::Serializer};
 use serde_with::{hex::Hex, serde_as};
 use std::cell::RefCell;
@@ -12,6 +31,13 @@ use sysinfo::System;
 
 include!(concat!(env!("OUT_DIR"), "/bindings.rs"));
 
+/// Identifier of a context, unique across processes.
+///
+/// The first 8 bytes are the context value passed to the probe
+/// point by the instrumented library (typically a pointer to the
+/// object representing the operation), and the last 8 bytes are the
+/// PID/TGID of the thread that emitted the event, both in little
+/// endian.
 pub type ContextId = [u8; 16];
 
 /// Context ID associated with `EventGroup` representing metadata
@@ -24,30 +50,48 @@ where
     serializer.serialize_str(&source.to_string_lossy())
 }
 
+/// A reconstructed context, representing a single operation
+/// performed by an instrumented library, along with its nested
+/// operations.
+///
+/// This is serialized as the output format of `crau-query` and
+/// `crau-monitor`.
 #[serde_as]
 #[derive(Debug, Serialize)]
 pub struct Context {
+    /// Context ID, serialized as a hex string under the `context` key
     #[serde_as(as = "Hex")]
     #[serde(rename = "context")]
     pub id: ContextId,
+    /// Build ID of the library that created the context
     #[serde_as(as = "Hex")]
     pub origin: Vec<u8>,
+    /// Path to the executable of the process that created the context
     #[serde(serialize_with = "to_string_lossy")]
     pub executable: CString,
+    /// Time when the context was created
     #[serde_as(as = "serde_with::TimestampSecondsWithFrac<f64>")]
     pub start: SystemTime,
+    /// End time of the event group that created the context
     #[serde_as(as = "serde_with::TimestampSecondsWithFrac<f64>")]
     pub end: SystemTime,
+    /// Data events reported for the context, keyed by name; the
+    /// `name` key holds the name of the context itself (e.g.,
+    /// `tls::handshake`)
     pub events: BTreeMap<String, EventData>,
+    /// Child contexts, in the order they were attached
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub spans: Vec<Rc<RefCell<Context>>>,
 }
 
 impl Context {
+    /// Returns the name of the context (e.g., `tls::handshake`), if
+    /// the `name` data event has been reported
     pub fn name(&self) -> Option<&str> {
         self.events.get("name").and_then(|data| data.string())
     }
 
+    /// Returns `true` if `context` is a descendant of this context
     pub fn contains(&self, context: &Rc<RefCell<Context>>) -> bool {
         self.spans.iter().any(|c| {
             if Rc::ptr_eq(c, context) {
@@ -73,18 +117,23 @@ impl Default for Context {
     }
 }
 
+/// Value of a data event
 #[serde_as]
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(untagged)]
 pub enum EventData {
+    /// Integer value, reported through the `word_data` probe point
     Word(i64),
+    /// String value, reported through the `string_data` probe point
     String(String),
+    /// Binary value, reported through the `blob_data` probe point
     Blob(
         #[serde_as(as = "serde_with::Bytes")] Vec<u8>, // TODO: try ArrayVec?
     ),
 }
 
 impl EventData {
+    /// Returns the value if this is a [`EventData::Word`]
     pub fn word(&self) -> Option<i64> {
         match self {
             EventData::Word(word) => Some(*word),
@@ -92,6 +141,7 @@ impl EventData {
         }
     }
 
+    /// Returns the value if this is a [`EventData::String`]
     pub fn string(&self) -> Option<&str> {
         match self {
             EventData::String(string) => Some(string),
@@ -99,6 +149,7 @@ impl EventData {
         }
     }
 
+    /// Returns the value if this is a [`EventData::Blob`]
     pub fn blob(&self) -> Option<&[u8]> {
         match self {
             EventData::Blob(blob) => Some(blob),
@@ -107,25 +158,45 @@ impl EventData {
     }
 }
 
+/// An event reported by an instrumented library
 #[serde_as]
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub enum Event {
+    /// A new context is created, through the `new_context` probe
+    /// point.  If `parent` is the same as the context ID of the
+    /// enclosing group, the parent is not known to the library and
+    /// is inferred from the [schema](crate::schema).
     NewContext {
+        /// Context ID of the parent context
         #[serde_as(as = "serde_with::Bytes")]
         parent: ContextId,
+        /// Build ID of the library; empty if the context is created
+        /// with the `new_child` record, in which case it is
+        /// inherited from the parent
         #[serde_as(as = "serde_with::Bytes")]
         origin: Vec<u8>,
+        /// Path to the executable; empty if inherited from the parent
         #[serde(default)]
         executable: CString,
     },
+    /// A key-value pair is attached to the context, through the
+    /// `{word,string,blob}_data` probe points.  Keys are typically
+    /// prefixed with the scope, e.g., `tls::protocol_version`.
     Data {
+        /// Name of the data, e.g., `tls::protocol_version`
         key: String,
+        /// Value of the data
         value: EventData,
     },
+    /// The context ID is no longer used, through the
+    /// `release_context` probe point; subsequent events with the same
+    /// ID belong to a new context
     ReleaseContext {},
 }
 
 impl Event {
+    /// Returns the value if this is a [`Event::Data`] with `needle`
+    /// as the key
     pub fn data(&self, needle: &str) -> Option<&EventData> {
         match self {
             Self::Data { key, value } if key == needle => Some(value),
@@ -134,6 +205,12 @@ impl Event {
     }
 }
 
+/// A sequence of events associated with a single context.
+///
+/// This is the unit of records written to the log by `crau-agent`.
+/// A special group with [`METADATA_CONTEXT_ID`] may appear at the
+/// beginning of a log, carrying metadata such as the log format
+/// version and the system boot time; see [`EventGroup::metadata`].
 #[serde_as]
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct EventGroup {
@@ -191,12 +268,14 @@ impl EventGroup {
         &self.context
     }
 
-    /// Returns the start time of the event group
+    /// Returns the start time of the event group, as a duration since
+    /// the system boot
     pub fn start(&self) -> Duration {
         self.start
     }
 
-    /// Returns the end time of the event group
+    /// Returns the end time of the event group, as a duration since
+    /// the system boot
     pub fn end(&self) -> Duration {
         self.end
     }
@@ -212,13 +291,18 @@ impl EventGroup {
             == <i32 as TryInto<u64>>::try_into(pid).unwrap()
     }
 
-    /// Merges this event group with another which shares the same context ID
+    /// Merges this event group with another which shares the same
+    /// context ID, moving the events out of `other`
     pub fn coalesce(&mut self, other: &mut Self) {
         self.end = other.end;
         self.events.append(&mut other.events);
     }
 
-    /// Removes events which do not match the given scopes
+    /// Removes data events which do not match the given scopes.
+    ///
+    /// A data event is kept if its key has no scope prefix (e.g.,
+    /// `name`), or is prefixed with one of `scopes` followed by
+    /// `::`.  `NewContext` and `ReleaseContext` events are always kept.
     pub fn events_filtered(&mut self, scopes: &[String]) {
         self.events.retain(|event| match event {
             Event::NewContext { .. } | Event::ReleaseContext { .. } => true,
@@ -228,7 +312,13 @@ impl EventGroup {
         });
     }
 
-    /// Deserializes an event group from bytes
+    /// Deserializes an event group from a raw record emitted by the
+    /// BPF program.
+    ///
+    /// `bytes` must hold a complete record, starting with
+    /// `audit_event_header_st`, as received from the ring buffer;
+    /// the record is not validated beyond the UTF-8 checks of keys
+    /// and string values.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, Box<dyn std::error::Error>> {
         let header = bytes.as_ptr() as *mut audit_event_header_st;
         let context =
@@ -318,11 +408,28 @@ impl EventGroup {
     }
 }
 
+/// Builder of [`EventGroup`], mainly for testing.
+///
+/// ```
+/// use crypto_auditing::types::{Event, EventData, EventGroupBuilder};
+/// use std::time::Duration;
+///
+/// let group = EventGroupBuilder::new([1; 16])
+///     .start(Duration::from_secs(1))
+///     .end(Duration::from_secs(2))
+///     .event(Event::Data {
+///         key: "name".to_string(),
+///         value: EventData::String("tls::handshake".to_string()),
+///     })
+///     .build();
+/// assert_eq!(group.events().len(), 1);
+/// ```
 pub struct EventGroupBuilder {
     group: Option<EventGroup>,
 }
 
 impl EventGroupBuilder {
+    /// Creates a builder of an empty group for `context`
     pub fn new(context: ContextId) -> Self {
         Self {
             group: Some(EventGroup {
@@ -334,6 +441,7 @@ impl EventGroupBuilder {
         }
     }
 
+    /// Sets the start time, as a duration since the system boot
     pub fn start(mut self, start: Duration) -> Self {
         if let Some(ref mut group) = self.group {
             group.start = start
@@ -341,6 +449,7 @@ impl EventGroupBuilder {
         self
     }
 
+    /// Sets the end time, as a duration since the system boot
     pub fn end(mut self, end: Duration) -> Self {
         if let Some(ref mut group) = self.group {
             group.end = end
@@ -348,6 +457,7 @@ impl EventGroupBuilder {
         self
     }
 
+    /// Appends an event
     pub fn event(mut self, event: Event) -> Self {
         if let Some(ref mut group) = self.group {
             group.events.push(event)
@@ -355,6 +465,7 @@ impl EventGroupBuilder {
         self
     }
 
+    /// Returns the built [`EventGroup`]
     pub fn build(mut self) -> EventGroup {
         self.group.take().unwrap()
     }

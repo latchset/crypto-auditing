@@ -8,31 +8,43 @@ crypto-auditing event broker. To see the whole architecture, see the design [doc
 To use in your project, add into your `Cargo.toml`:
 ```toml
 [dependencies]
-crypto-auditing = "0.2"
+crypto-auditing = "0.4"
 ```
+
+## Overview
+
+- `types`: the event data model; `EventGroup` is the unit of records
+  written by `crau-agent` to its log as a CBOR sequence, and `Context`
+  is the reconstructed view of a single operation
+- `ContextTracker`: reconstructs the tree of contexts from a stream of
+  event groups
+- `schema`: the event schema, which describes the possible contexts and
+  their parent-child relationships
+- `trace` (behind the `encode` feature): synthesizes raw records and
+  logs, for generating test fixtures
 
 ## Example
 
-The following example connects to the event broker and receives events
-prefixed with "tls::".
+The following example reads a log file written by `crau-agent` and
+prints the reconstructed root contexts.
 
 ```rust
-use crypto_auditing::event_broker::Client;
-use futures::stream::StreamExt;
+use crypto_auditing::{ContextTracker, schema::Schema, types::EventGroup};
+use serde_cbor::Deserializer;
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
-    let client = Client::new().scopes(&vec!["tls".to_string()]);
+fn main() -> anyhow::Result<()> {
+    let file = std::fs::File::open("audit.cborseq")?;
+    let groups = Deserializer::from_reader(std::io::BufReader::new(file))
+        .into_iter::<EventGroup>();
 
-    let (_handle, mut reader) = client.start().await?;
-
-    tokio::spawn(async move {
-        while let Some(event) = reader.next().await {
-            println!("{:?}", &event);
-        }
-    });
-
-    tokio::signal::ctrl_c().await?;
+    let mut tracker = ContextTracker::new(None);
+    tracker.set_schema(Schema::builtin());
+    for group in groups {
+        tracker.handle_event_group(&group?);
+    }
+    for context in tracker.flush_all() {
+        println!("{:?}", context);
+    }
 
     Ok(())
 }

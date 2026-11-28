@@ -12,6 +12,9 @@ homepage.workspace = true
 [badges]
 maintenance = { status = "actively-developed" }
 
+[package.metadata.docs.rs]
+all-features = true
+
 [features]
 # Encoding of raw BPF records and synthesizing traces, for generating
 # test fixtures
