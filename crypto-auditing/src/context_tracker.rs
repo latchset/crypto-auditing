@@ -330,12 +330,20 @@ impl ContextTracker {
                 origin,
                 executable,
             } => {
+                // Carry over the data events already attached to the
+                // larval context with the same `id`, if any
+                let events = self
+                    .larval_contexts
+                    .remove(id)
+                    .map(|context| std::mem::take(&mut context.borrow_mut().events))
+                    .unwrap_or_default();
                 let larval_context = Rc::new(RefCell::new(Context {
                     id: *id,
                     origin: origin.to_owned(),
                     executable: executable.to_owned(),
                     start,
                     end,
+                    events,
                     ..Default::default()
                 }));
                 self.larval_contexts.insert(*id, larval_context);
@@ -370,7 +378,16 @@ impl ContextTracker {
                 }
             }
             Event::Data { key, value } => {
-                if let Some(context) = self.last_context(id) {
+                // A larval context is always newer than the named
+                // contexts with the same `id`.  This is not done in
+                // `last_context`, as unnamed contexts must not be
+                // considered as parents.
+                if let Some(context) = self
+                    .larval_contexts
+                    .get(id)
+                    .cloned()
+                    .or_else(|| self.last_context(id))
+                {
                     context
                         .borrow_mut()
                         .events
