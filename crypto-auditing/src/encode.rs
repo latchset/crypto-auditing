@@ -297,6 +297,15 @@ mod tests {
     }
 
     #[test]
+    fn test_matches_pid() {
+        let group = decode(&release_context(&HEADER));
+        assert!(group.matches_pid(1234));
+        // The thread ID must not match
+        assert!(!group.matches_pid(1235));
+        assert!(!group.matches_pid(-1));
+    }
+
+    #[test]
     fn test_limits() {
         let key = "k".repeat(KEY_SIZE as usize - 1);
         assert!(word_data(&HEADER, &key, 0).is_ok());

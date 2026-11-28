@@ -287,8 +287,10 @@ impl EventGroup {
 
     /// Returns true if this event group is associated with the given process ID
     pub fn matches_pid(&self, pid: libc::pid_t) -> bool {
-        (u64::from_le_bytes(self.context()[..8].try_into().unwrap()) & 0xffffffff)
-            == <i32 as TryInto<u64>>::try_into(pid).unwrap()
+        // The TGID, i.e., the process ID, is in the upper 32 bits of
+        // the PID/TGID stored in the last 8 bytes of the context ID
+        let pid_tgid = u64::from_le_bytes(self.context()[8..].try_into().unwrap());
+        u32::try_from(pid).is_ok_and(|pid| (pid_tgid >> 32) as u32 == pid)
     }
 
     /// Merges this event group with another which shares the same
