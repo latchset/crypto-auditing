@@ -35,3 +35,8 @@ bindgen.workspace = true
 
 [dev-dependencies]
 tracing-test = { workspace = true, features = ["no-env-filter"] }
+
+[[bench]]
+name = "context_tracker"
+harness = false
+required-features = ["encode"]
