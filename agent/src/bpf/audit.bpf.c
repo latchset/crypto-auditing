@@ -114,8 +114,8 @@ record_new_context (struct pt_regs *ctx, long context, long parent)
 
   if (BPF_CORE_READ_BITFIELD(build_id, status) & BPF_STACK_BUILD_ID_VALID)
     {
-      event->origin_size = bpf_core_field_size (build_id->build_id);
-      bpf_core_read (event->origin, event->origin_size, &build_id->build_id);
+      event->origin.size = bpf_core_field_size (build_id->build_id);
+      bpf_core_read (event->origin.data, event->origin.size, &build_id->build_id);
     }
 
   bpf_ringbuf_submit (event, 0);

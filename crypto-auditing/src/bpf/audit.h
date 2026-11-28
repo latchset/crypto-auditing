@@ -35,12 +35,17 @@ struct audit_event_header_st
 #define MAX_BUILD_ID_SIZE 64
 #define MAX_EXECUTABLE_SIZE 256
 
+struct audit_build_id_st
+{
+  unsigned char data[MAX_BUILD_ID_SIZE];
+  unsigned long int size;
+};
+
 struct audit_new_context_event_st
 {
   struct audit_event_header_st header;
   long parent;
-  unsigned char origin[MAX_BUILD_ID_SIZE];
-  unsigned long int origin_size;
+  struct audit_build_id_st origin;
   char executable[MAX_EXECUTABLE_SIZE];
 };
 
