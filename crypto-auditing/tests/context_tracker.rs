@@ -243,6 +243,61 @@ fn test_implicit_explicit_gaps() {
     assert_eq!(tracker.context_count(), 0);
 }
 
+fn data_event(key: &str, value: i64) -> Event {
+    Event::Data {
+        key: key.to_string(),
+        value: EventData::Word(value),
+    }
+}
+
+// This results in the following tree:
+//
+// ROOT -> C1 ("a::a2") -> C2 ("b::b1")
+//
+// * the data events sent to C2 before it is named are attached to
+//   C2 ("b::b1"), even if a new context is created for C2 in between
+#[traced_test]
+#[test]
+fn test_larval_data() {
+    let mut tracker = ContextTracker::new(None);
+    tracker.set_schema(Schema::parse(SCHEMA).expect("unable to parse schema"));
+    // implicit parent-child assertion: C1->C1
+    let g1 = EventGroupBuilder::new(C1)
+        .start(Duration::from_secs(1))
+        .end(Duration::from_secs(2))
+        .event(context_event(C1))
+        .event(name_event("a::a2"))
+        .build();
+    // explicit parent-child assertion: C1->C2, followed by data
+    // events before C2 is named
+    let g2 = EventGroupBuilder::new(C2)
+        .start(Duration::from_secs(1))
+        .end(Duration::from_secs(2))
+        .event(context_event(C1))
+        .event(data_event("b::k1", 1))
+        .event(context_event(C2))
+        .event(data_event("b::k2", 2))
+        .event(name_event("b::b1"))
+        .build();
+
+    assert_eq!(tracker.handle_event_group(&g1), 1);
+    assert_eq!(tracker.handle_event_group(&g2), 0);
+
+    let contexts: Vec<_> = tracker.flush_all().collect();
+    assert_eq!(contexts.len(), 1);
+    assert_eq!(contexts[0].spans.len(), 1);
+    let child = contexts[0].spans[0].borrow();
+    assert_eq!(child.name(), Some("b::b1"));
+    assert!(matches!(
+        child.events.get("b::k1"),
+        Some(EventData::Word(1))
+    ));
+    assert!(matches!(
+        child.events.get("b::k2"),
+        Some(EventData::Word(2))
+    ));
+}
+
 fn release_event() -> Event {
     Event::ReleaseContext {}
 }
