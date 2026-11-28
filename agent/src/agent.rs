@@ -17,7 +17,6 @@ use std::mem::MaybeUninit;
 use std::path::Path;
 use tokio::{
     io::{Interest, unix::AsyncFd},
-    runtime,
     sync::mpsc,
     time::Instant,
 };
@@ -245,7 +244,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     start(async {
         let (event_tx, mut event_rx) = mpsc::unbounded_channel::<EventGroup>();
-        let handle = runtime::Handle::current();
         let mut builder = RingBufferBuilder::new();
         builder.add(&skel.maps.ringbuf, |data| {
             if let Err(e) = tracer.write(data) {
@@ -253,12 +251,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             match EventGroup::from_bytes(data) {
                 Ok(group) => {
-                    let event_tx2 = event_tx.clone();
-                    handle.spawn(async move {
-                        if let Err(e) = event_tx2.send(group) {
-                            info!(error = %e, "error sending event group");
-                        }
-                    });
+                    if let Err(e) = event_tx.send(group) {
+                        info!(error = %e, "error sending event group");
+                    }
                 }
                 Err(e) => info!(error = %e, "error deserializing event group"),
             }
