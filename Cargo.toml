@@ -1,7 +1,6 @@
 [workspace]
 members = [
     "agent",
-    "agent/tests/agenttest",
     "crypto-auditing",
     "log-parser",
     "monitor"

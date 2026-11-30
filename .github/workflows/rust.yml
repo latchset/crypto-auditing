@@ -37,7 +37,7 @@ jobs:
     - name: Copy vmlinux.h
       run: |
         cp $(rpm -ql kernel-devel | grep '/vmlinux.h$' | tail -1) agent/src/bpf
-        cp $(rpm -ql kernel-devel | grep '/vmlinux.h$' | tail -1) agent/tests/agenttest/src/bpf
+        cp $(rpm -ql kernel-devel | grep '/vmlinux.h$' | tail -1) agent/dev/bpf
     - name: Build
       run: cargo build --verbose
     - name: Run tests
