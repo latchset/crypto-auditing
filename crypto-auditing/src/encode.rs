@@ -199,6 +199,7 @@ pub fn string_data(header: &Header, key: &str, value: &str) -> Result<Vec<u8>, E
 }
 
 /// Encodes a `blob_data` record
+#[allow(dead_code)]
 pub fn blob_data(header: &Header, key: &str, value: &[u8]) -> Result<Vec<u8>, EncodeError> {
     blob_like_data(header, audit_data_type_t::AUDIT_DATA_BLOB, key, value)
 }
