@@ -195,10 +195,13 @@ impl ContextTracker {
             .for_each(|contexts| contexts.retain(|context| !contains(context)));
         self.implicit_contexts
             .retain(|_id, contexts| !contexts.is_empty());
+        // Keep the parent links of the remaining larval contexts as
+        // well, as they are only resolved once the name is known
         let ids: HashSet<ContextId> = self
             .all_contexts
             .iter()
             .filter_map(|c| c.upgrade().map(|c| c.borrow().id))
+            .chain(self.larval_contexts.keys().copied())
             .collect();
         self.explicit_parents
             .retain(|id, _parent_id| ids.contains(id));

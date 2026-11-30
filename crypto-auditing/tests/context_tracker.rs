@@ -424,3 +424,65 @@ fn test_range_unbounded() {
     );
     assert!(!tracker.is_range_exhausted());
 }
+
+// This results in the following tree:
+//
+// ROOT -> C1 ("c1") -> C2 ("c2")
+//      -> C3 ("a::a1") -> C3 ("a::a2")
+//
+// * C2 and C3 ("a::a1") are created before a flush which removes
+//   nothing, but named after it; their parent links must survive the
+//   flush
+#[traced_test]
+#[test]
+fn test_flush_keeps_larval_parents() {
+    let at = |secs| UNIX_EPOCH + Duration::from_secs(secs);
+    let mut tracker = ContextTracker::new(Some(UNIX_EPOCH));
+    tracker.set_schema(Schema::parse(SCHEMA).expect("unable to parse schema"));
+    let group = |id, events: Vec<Event>| {
+        events
+            .into_iter()
+            .fold(
+                EventGroupBuilder::new(id)
+                    .start(Duration::from_secs(5))
+                    .end(Duration::from_secs(5)),
+                |builder, event| builder.event(event),
+            )
+            .build()
+    };
+
+    assert_eq!(
+        tracker.handle_event_group(&group(C1, vec![context_event(ROOT), name_event("c1")])),
+        1
+    );
+    // Larval contexts with an explicit and an implicit parent
+    assert_eq!(
+        tracker.handle_event_group(&group(C2, vec![context_event(C1)])),
+        0
+    );
+    assert_eq!(
+        tracker.handle_event_group(&group(C3, vec![context_event(C3)])),
+        0
+    );
+
+    assert_eq!(tracker.flush(at(1)).count(), 0);
+
+    assert_eq!(
+        tracker.handle_event_group(&group(C2, vec![name_event("c2")])),
+        0
+    );
+    assert_eq!(
+        tracker.handle_event_group(&group(C3, vec![name_event("a::a1")])),
+        1
+    );
+    assert_eq!(
+        tracker.handle_event_group(&group(C3, vec![context_event(C3), name_event("a::a2")])),
+        0
+    );
+
+    let roots: Vec<_> = tracker.flush_all().collect();
+    let names: Vec<_> = roots.iter().map(|c| c.name()).collect();
+    assert_eq!(names, [Some("c1"), Some("a::a1")]);
+    assert_eq!(roots[0].spans[0].borrow().name(), Some("c2"));
+    assert_eq!(roots[1].spans[0].borrow().name(), Some("a::a2"));
+}
