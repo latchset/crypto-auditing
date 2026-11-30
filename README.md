@@ -243,21 +243,10 @@ $ crau-query
 ]
 ```
 
-From this output, a flamegraph can be generated with
-`scripts/flamegraph.py`:
-
-```console
-$ crau-query | python scripts/flamegraph.py -
-dumping data to flamegraph.html
-```
-
-You can then open the generated `flamegraph.html` in your browser.
-
 ## License
 
 - `agent/src/bpf/audit.bpf.c`: GPL-2.0-or-later
 - `dist/crau/*`: MIT OR Unlicense
-- `scripts/flamegraph.py`: GPL-2.0-only
 - everything else: GPL-3.0-or-later
 
 ## Credits
