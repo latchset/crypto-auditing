@@ -28,12 +28,10 @@ jobs:
     name: Fedora tests
     runs-on: ubuntu-latest
     container:
-      image: registry.fedoraproject.org/fedora:42
+      image: ghcr.io/latchset/crypto-auditing:main
       options: --privileged
     steps:
     - uses: actions/checkout@v7
-    - name: Install dependencies
-      run: dnf install -y cargo clang clippy gzip kernel-devel libbpf-devel llvm-devel rustfmt sudo tar
     - name: Copy vmlinux.h
       run: |
         cp $(rpm -ql kernel-devel | grep '/vmlinux.h$' | tail -1) agent/src/bpf
