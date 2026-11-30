@@ -26,8 +26,8 @@ futures = "0.3"
 hex = "0.4"
 inotify = "0.11.0"
 jiff = "0.2"
-libbpf-rs = { version = "0.24.4", default-features = false }
-libbpf-cargo = { version = "0.24.4", default-features = false }
+libbpf-rs = { version = "0.25.0", default-features = false }
+libbpf-cargo = { version = "0.25.0", default-features = false }
 libbpf-sys = { version = "1", default-features = false }
 libc = "0.2"
 pager = "0.16"
@@ -43,7 +43,7 @@ serde_with = "3"
 similar-asserts = "2"
 sysinfo = "0.39"
 tempfile = "3"
-thiserror = "1.0"
+thiserror = "2.0"
 time = "0.3"
 tokio = "1.53.3"
 tokio-stream = { version = "0.1", features = ["sync"] }
