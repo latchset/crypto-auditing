@@ -21,7 +21,6 @@ all-features = true
 encode = []
 
 [dependencies]
-futures.workspace = true
 libc.workspace = true
 pest.workspace = true
 pest_derive.workspace = true
@@ -30,17 +29,10 @@ serde_cbor.workspace = true
 serde_with = { workspace = true, features = ["hex"] }
 sysinfo.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["net", "rt"] }
-tokio-serde.workspace = true
-tokio-stream.workspace = true
-tokio-util.workspace = true
 tracing.workspace = true
 
 [build-dependencies]
 bindgen.workspace = true
 
 [dev-dependencies]
-anyhow.workspace = true
-clap = { workspace = true, features = ["derive"] }
-tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal"] }
 tracing-test = { workspace = true, features = ["no-env-filter"] }

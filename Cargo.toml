@@ -31,7 +31,6 @@ libbpf-rs = { version = "0.24.4", default-features = false }
 libbpf-cargo = { version = "0.24.4", default-features = false }
 libbpf-sys = { version = "1", default-features = false }
 libc = "0.2"
-page_size = "0.6"
 pager = "0.16"
 parse_datetime = "0.14"
 pest = "2"
@@ -48,7 +47,6 @@ tempfile = "3"
 thiserror = "1.0"
 time = "0.3"
 tokio = "1.53.3"
-tokio-serde = { version = "0.8", features = ["cbor"] }
 tokio-stream = { version = "0.1", features = ["sync"] }
 tokio-util = { version = "0.7", features = ["codec"] }
 tracing = "0.1"
