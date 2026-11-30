@@ -3,18 +3,6 @@
 version = 4
 
 [[package]]
-name = "agenttest"
-version = "0.3.2"
-dependencies = [
- "anyhow",
- "libbpf-cargo",
- "libbpf-rs",
- "libc",
- "plain",
- "tempfile",
-]
-
-[[package]]
 name = "aho-corasick"
 version = "1.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -365,7 +353,6 @@ dependencies = [
 name = "crypto-auditing-agent"
 version = "0.3.2"
 dependencies = [
- "agenttest",
  "anyhow",
  "bytes",
  "caps",
@@ -396,7 +383,12 @@ dependencies = [
 name = "crypto-auditing-agent-dev"
 version = "0.3.2"
 dependencies = [
+ "anyhow",
  "crypto-auditing",
+ "libbpf-cargo",
+ "libbpf-rs",
+ "libc",
+ "plain",
 ]
 
 [[package]]

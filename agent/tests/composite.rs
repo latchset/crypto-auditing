@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2023 The crypto-auditing developers.
 
-extern crate agenttest;
-use agenttest::*;
+use crypto_auditing_agent_dev::*;
 
 use crypto_auditing::types::{Event, EventGroup};
 use libc::{c_long, c_uchar, c_void};

@@ -1,8 +1,9 @@
-# A development-only package for generating crypto-auditing-agent test fixtures.
+# A development-only package for generating crypto-auditing-agent test fixtures
+# and providing helpers for its integration tests.
 
 [package]
 name = "crypto-auditing-agent-dev"
-description = "Test fixture generator for crypto-auditing-agent"
+description = "Test fixture generator and test helpers for crypto-auditing-agent"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -14,5 +15,12 @@ publish = false
 [lib]
 path = "lib.rs"
 
+[dependencies]
+anyhow.workspace = true
+libbpf-rs.workspace = true
+libc.workspace = true
+plain.workspace = true
+
 [build-dependencies]
 crypto-auditing = { workspace = true, features = ["encode"] }
+libbpf-cargo.workspace = true

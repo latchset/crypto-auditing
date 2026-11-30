@@ -43,7 +43,6 @@ libbpf-cargo.workspace = true
 [dev-dependencies]
 tempfile.workspace = true
 plain.workspace = true
-agenttest = { path = "tests/agenttest" }
 crypto-auditing-agent-dev = { path = "dev" }
 
 [[bin]]
