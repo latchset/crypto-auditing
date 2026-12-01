@@ -5,6 +5,5 @@ MAINTAINER Daiki Ueno <dueno@redhat.com>
 ARG dnfflags="--setopt install_weak_deps=False"
 
 RUN dnf -y update
-RUN dnf -y install 'dnf5-command(builddep)'
-RUN dnf install $dnfflags -y cargo clang clippy kernel-devel libbpf-devel llvm-devel rustfmt
+RUN dnf install $dnfflags -y cargo clang clippy gzip kernel-devel libbpf-devel llvm-devel rustfmt sudo tar
 RUN dnf clean all
