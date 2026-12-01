@@ -33,7 +33,7 @@ jobs:
     steps:
     - uses: actions/checkout@v7
     - name: Install dependencies
-      run: dnf install -y cargo clang clippy kernel-devel libbpf-devel llvm-devel rustfmt
+      run: dnf install -y cargo clang clippy gzip kernel-devel libbpf-devel llvm-devel rustfmt sudo tar
     - name: Copy vmlinux.h
       run: |
         cp $(rpm -ql kernel-devel | grep '/vmlinux.h$' | tail -1) agent/src/bpf
