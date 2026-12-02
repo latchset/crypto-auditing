@@ -9,24 +9,11 @@ use probe::probe;
 use serde_cbor::de::Deserializer;
 use std::env;
 use std::mem::MaybeUninit;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::thread;
 use std::time::Duration;
 use tempfile::tempdir;
-
-fn target_dir() -> PathBuf {
-    env::current_exe()
-        .ok()
-        .map(|mut path| {
-            path.pop();
-            if path.ends_with("deps") {
-                path.pop();
-            }
-            path
-        })
-        .unwrap()
-}
 
 fn fixture_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures")
@@ -51,10 +38,10 @@ struct EventData {
 fn test_probe_composite() {
     bump_memlock_rlimit().expect("unable to bump memlock rlimit");
 
-    let agent_path = target_dir().join("crau-agent");
+    let agent_path = Path::new(env!("CARGO_BIN_EXE_crau-agent"));
     let log_dir = tempdir().expect("unable to create temporary directory");
     let log_path = log_dir.path().join("agent.log");
-    let process = Command::new(&agent_path)
+    let process = Command::new(agent_path)
         .arg("-c")
         .arg(fixture_dir().join("conf").join("agent.conf"))
         .arg("--log-file")
@@ -99,7 +86,7 @@ fn test_probe_composite() {
 
     let mut storage = MaybeUninit::uninit();
     let (_link, skel) =
-        attach_bpf(&process.0, &agent_path, &mut storage).expect("unable to attach agent.bpf.o");
+        attach_bpf(&process.0, agent_path, &mut storage).expect("unable to attach agent.bpf.o");
 
     let timeout = Duration::from_secs(10);
 
