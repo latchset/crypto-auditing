@@ -2,7 +2,7 @@
 // Copyright (C) 2022-2023 The crypto-auditing developers.
 
 use crate::config;
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result, anyhow};
 use crypto_auditing::types::EventGroup;
 use probe::probe;
 use serde_cbor::{Serializer, ser::IoWrite};
@@ -152,22 +152,22 @@ impl LogWriter {
     }
 
     #[cfg(feature = "tokio-uring")]
-    async fn write_all(&mut self, data: Vec<u8>) -> Result<()> {
-        let (res, _) = match self.file {
-            Some(ref file) => file.write_at(data, self.offset).await,
-            _ => bail!("log file is not opened"),
-        };
-        let n = res?;
-        self.offset += n as u64;
-        Ok(())
+    async fn write_all(&self, data: Vec<u8>) -> Result<()> {
+        let file = self
+            .file
+            .as_ref()
+            .ok_or_else(|| anyhow!("log file is not opened"))?;
+        let (res, _) = file.write_all_at(data, self.offset).await;
+        Ok(res?)
     }
 
     #[cfg(not(feature = "tokio-uring"))]
     async fn write_all(&mut self, data: Vec<u8>) -> Result<()> {
-        match self.file {
-            Some(ref mut file) => file.write_all(&data).await?,
-            _ => bail!("log file is not opened"),
-        };
+        let file = self
+            .file
+            .as_mut()
+            .ok_or_else(|| anyhow!("log file is not opened"))?;
+        file.write_all(&data).await?;
         Ok(())
     }
 
@@ -177,7 +177,10 @@ impl LogWriter {
             config::Format::Packed => serde_cbor::ser::to_vec_packed(group)?,
             config::Format::Minimal => to_vec_minimal(group)?,
         };
-        self.write_all(v).await
+        let len = v.len();
+        self.write_all(v).await?;
+        self.offset += len as u64;
+        Ok(())
     }
 
     pub async fn flush(&mut self) -> Result<()> {
