@@ -9,6 +9,7 @@ use crypto_auditing::{
 };
 use jiff::Zoned;
 use pager::Pager;
+use serde::ser::{SerializeSeq, Serializer as _};
 use serde_cbor::de::Deserializer;
 use std::io::{self, Write};
 use std::ops::Bound;
@@ -76,11 +77,38 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracker.set_schema(schema);
     tracker.set_range((to_bound(&config.since), to_bound(&config.until)));
 
+    Pager::new().setup();
+
+    match write_contexts(&mut tracker, groups, config.event_window) {
+        Err(e) if is_broken_pipe(e.as_ref()) => Ok(()),
+        res => res,
+    }
+}
+
+fn is_broken_pipe(e: &(dyn std::error::Error + 'static)) -> bool {
+    let kind = if let Some(e) = e.downcast_ref::<serde_json::Error>() {
+        e.io_error_kind()
+    } else {
+        e.downcast_ref::<io::Error>().map(io::Error::kind)
+    };
+    kind == Some(io::ErrorKind::BrokenPipe)
+}
+
+// Writes the root contexts to stdout as a JSON array as they are
+// flushed, so neither the contexts nor the output have to be kept in
+// memory until the end of the log
+fn write_contexts(
+    tracker: &mut ContextTracker,
+    groups: impl Iterator<Item = Result<EventGroup, serde_cbor::Error>>,
+    event_window: Duration,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut serializer = serde_json::Serializer::pretty(io::BufWriter::new(io::stdout().lock()));
+    let mut seq = serializer.serialize_seq(None)?;
+
     // Periodically flush the contexts started more than the event
     // window ago, so the tracker does not have to keep all the
     // contexts in the log.  Unlike the monitor, the timestamps
     // recorded in the log are used instead of the system time.
-    let mut root_contexts = Vec::new();
     let mut next_flush = None;
     for group in groups {
         tracker.handle_event_group(&group?);
@@ -91,8 +119,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         match next_flush {
             Some(next_flush) if now < next_flush => continue,
             Some(_) => {
-                if let Some(before) = now.checked_sub(config.event_window) {
-                    root_contexts.extend(tracker.flush(before));
+                if let Some(before) = now.checked_sub(event_window) {
+                    for context in tracker.flush(before) {
+                        seq.serialize_element(&context)?;
+                    }
                     // No more contexts can match --until
                     if tracker.is_range_exhausted() {
                         break;
@@ -101,17 +131,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             None => (),
         }
-        next_flush = now.checked_add(config.event_window);
+        next_flush = now.checked_add(event_window);
     }
-    root_contexts.extend(tracker.flush_all());
-    let content = serde_json::to_string_pretty(&root_contexts)?;
-
-    Pager::new().setup();
-
-    if let Err(e) = io::stdout().write_all(content.as_bytes()) {
-        if e.kind() != io::ErrorKind::BrokenPipe {
-            return Err(Box::new(e));
-        }
+    for context in tracker.flush_all() {
+        seq.serialize_element(&context)?;
     }
+    seq.end()?;
+    serializer.into_inner().flush()?;
     Ok(())
 }
