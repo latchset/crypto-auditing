@@ -63,20 +63,20 @@ get_current_executable (char *buf, size_t size_of_buf)
   return bpf_probe_read_kernel_str (buf, len, name);
 }
 
-static __always_inline int
+static __always_inline long
 record_new_context (struct pt_regs *ctx, long context, long parent)
 {
-  int err;
+  long err;
 
   if (!context)
     {
-      DEBUG ("context must not be zero: %ld\n", -EINVAL);
+      DEBUG ("context must not be zero: %d\n", -EINVAL);
       return -EINVAL;
     }
 
   if (!parent)
     {
-      DEBUG ("parent must not be zero: %ld\n", -EINVAL);
+      DEBUG ("parent must not be zero: %d\n", -EINVAL);
       return -EINVAL;
     }
 
@@ -98,7 +98,7 @@ record_new_context (struct pt_regs *ctx, long context, long parent)
 			 0);
   if (!event)
     {
-      DEBUG ("unable to allocate ringbuf entry: %ld\n", -ENOMEM);
+      DEBUG ("unable to allocate ringbuf entry: %d\n", -ENOMEM);
       return -ENOMEM;
     }
 
@@ -126,12 +126,12 @@ record_new_context (struct pt_regs *ctx, long context, long parent)
   return err;
 }
 
-static __always_inline int
+static __always_inline long
 record_release_context (struct pt_regs *ctx, long context)
 {
   if (!context)
     {
-      DEBUG ("context must not be zero: %ld\n", -EINVAL);
+      DEBUG ("context must not be zero: %d\n", -EINVAL);
       return -EINVAL;
     }
 
@@ -141,7 +141,7 @@ record_release_context (struct pt_regs *ctx, long context)
 			 0);
   if (!event)
     {
-      DEBUG ("unable to allocate ringbuf entry: %ld\n", -ENOMEM);
+      DEBUG ("unable to allocate ringbuf entry: %d\n", -ENOMEM);
       return -ENOMEM;
     }
 
@@ -181,15 +181,15 @@ read_user_str (void *dst, u32 size, const void *unsafe_ptr)
     }
 }
 
-static __always_inline int
+static __always_inline long
 record_word_data (struct pt_regs *ctx, long context, const char *key_ptr,
 		  long value)
 {
-  int err;
+  long err;
 
   if (!context)
     {
-      DEBUG ("context must not be zero: %ld\n", -EINVAL);
+      DEBUG ("context must not be zero: %d\n", -EINVAL);
       return -EINVAL;
     }
 
@@ -199,7 +199,7 @@ record_word_data (struct pt_regs *ctx, long context, const char *key_ptr,
 			 0);
   if (!event)
     {
-      DEBUG ("unable to allocate ringbuf entry: %ld\n", -ENOMEM);
+      DEBUG ("unable to allocate ringbuf entry: %d\n", -ENOMEM);
       return -ENOMEM;
     }
 
@@ -225,15 +225,15 @@ record_word_data (struct pt_regs *ctx, long context, const char *key_ptr,
   return err;
 }
 
-static __always_inline int
+static __always_inline long
 record_string_data (struct pt_regs *ctx, long context, const char *key_ptr,
 		    const char *value_ptr)
 {
-  int err;
+  long err;
 
   if (!context)
     {
-      DEBUG ("context must not be zero: %ld\n", -EINVAL);
+      DEBUG ("context must not be zero: %d\n", -EINVAL);
       return -EINVAL;
     }
 
@@ -243,7 +243,7 @@ record_string_data (struct pt_regs *ctx, long context, const char *key_ptr,
 			 0);
   if (!event)
     {
-      DEBUG ("unable to allocate ringbuf entry: %ld\n", -ENOMEM);
+      DEBUG ("unable to allocate ringbuf entry: %d\n", -ENOMEM);
       return -ENOMEM;
     }
 
@@ -277,14 +277,14 @@ record_string_data (struct pt_regs *ctx, long context, const char *key_ptr,
   return err;
 }
 
-static __always_inline int
+static __always_inline long
 record_blob_data (struct pt_regs *ctx, long context, const char *key_ptr)
 {
-  int err;
+  long err;
 
   if (!context)
     {
-      DEBUG ("context must not be zero: %ld\n", -EINVAL);
+      DEBUG ("context must not be zero: %d\n", -EINVAL);
       return -EINVAL;
     }
 
@@ -308,7 +308,7 @@ record_blob_data (struct pt_regs *ctx, long context, const char *key_ptr)
 			 0);
   if (!event)
     {
-      DEBUG ("unable to allocate ringbuf entry: %ld\n", -ENOMEM);
+      DEBUG ("unable to allocate ringbuf entry: %d\n", -ENOMEM);
       return -ENOMEM;
     }
 
@@ -357,15 +357,15 @@ record_blob_data (struct pt_regs *ctx, long context, const char *key_ptr)
 /* This is similar to record_blob_data but always assumes VALUE_PTR is
  * present.
  */
-static __always_inline int
+static __always_inline long
 record_blob_data_explicit (struct pt_regs *ctx, long context, const char *key_ptr,
 			   const void *value_ptr, unsigned long value_size)
 {
-  int err;
+  long err;
 
   if (!context)
     {
-      DEBUG ("context must not be zero: %ld\n", -EINVAL);
+      DEBUG ("context must not be zero: %d\n", -EINVAL);
       return -EINVAL;
     }
 
@@ -388,7 +388,7 @@ record_blob_data_explicit (struct pt_regs *ctx, long context, const char *key_pt
 			 0);
   if (!event)
     {
-      DEBUG ("unable to allocate ringbuf entry: %ld\n", -ENOMEM);
+      DEBUG ("unable to allocate ringbuf entry: %d\n", -ENOMEM);
       return -ENOMEM;
     }
 
@@ -425,18 +425,18 @@ record_blob_data_explicit (struct pt_regs *ctx, long context, const char *key_pt
   return err;
 }
 
-static __always_inline int
+static __always_inline long
 record_data (struct pt_regs *ctx,
 	     long context,
 	     const struct crypto_auditing_data *array_ptr,
 	     unsigned long array_size)
 {
   struct crypto_auditing_data events[MAX_EVENTS];
-  int err;
+  long err;
 
   if (!context)
     {
-      DEBUG ("context must not be zero: %ld\n", -EINVAL);
+      DEBUG ("context must not be zero: %d\n", -EINVAL);
       return -EINVAL;
     }
 
@@ -493,22 +493,22 @@ record_data (struct pt_regs *ctx,
   return err;
 }
 
-static __always_inline int
+static __always_inline long
 record_new_context_with_data (struct pt_regs *ctx, long context, long parent,
 			      struct crypto_auditing_data *array_ptr,
 			      unsigned long array_size)
 {
-  int err;
+  long err;
 
   if (!context)
     {
-      DEBUG ("context must not be zero: %ld\n", -EINVAL);
+      DEBUG ("context must not be zero: %d\n", -EINVAL);
       return -EINVAL;
     }
 
   if (!parent)
     {
-      DEBUG ("parent must not be zero: %ld\n", -EINVAL);
+      DEBUG ("parent must not be zero: %d\n", -EINVAL);
       return -EINVAL;
     }
 
