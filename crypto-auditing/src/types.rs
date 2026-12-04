@@ -472,3 +472,236 @@ impl EventGroupBuilder {
         self.group.take().unwrap()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn data(key: &str, value: EventData) -> Event {
+        Event::Data {
+            key: key.to_string(),
+            value,
+        }
+    }
+
+    fn keys(group: &EventGroup) -> Vec<&str> {
+        group
+            .events()
+            .iter()
+            .map(|event| match event {
+                Event::NewContext { .. } => "<new_context>",
+                Event::Data { key, .. } => key,
+                Event::ReleaseContext {} => "<release_context>",
+            })
+            .collect()
+    }
+
+    #[test]
+    fn test_metadata() {
+        let group = EventGroup::metadata_with_boot_time(1_700_000_000);
+        assert!(group.is_metadata());
+        assert_eq!(group.context(), &METADATA_CONTEXT_ID);
+        assert!(matches!(
+            group.events()[0].data("version"),
+            Some(EventData::Word(1))
+        ));
+        assert!(matches!(
+            group.events()[1].data("boot_time"),
+            Some(EventData::Word(1_700_000_000))
+        ));
+
+        let group = EventGroup::metadata();
+        assert!(group.is_metadata());
+        assert!(group.events()[1].data("boot_time").unwrap().word().unwrap() > 0);
+
+        let group = EventGroupBuilder::new([1; 16]).build();
+        assert!(!group.is_metadata());
+    }
+
+    #[test]
+    fn test_coalesce() {
+        let mut g1 = EventGroupBuilder::new([1; 16])
+            .start(Duration::from_secs(1))
+            .end(Duration::from_secs(2))
+            .event(data("a", EventData::Word(1)))
+            .build();
+        let mut g2 = EventGroupBuilder::new([1; 16])
+            .start(Duration::from_secs(3))
+            .end(Duration::from_secs(4))
+            .event(data("b", EventData::Word(2)))
+            .build();
+        g1.coalesce(&mut g2);
+        assert_eq!(g1.start(), Duration::from_secs(1));
+        assert_eq!(g1.end(), Duration::from_secs(4));
+        assert_eq!(keys(&g1), ["a", "b"]);
+        assert!(g2.events().is_empty());
+    }
+
+    #[test]
+    fn test_events_filtered() {
+        let mut group = EventGroupBuilder::new([1; 16])
+            .event(Event::NewContext {
+                parent: [1; 16],
+                origin: Default::default(),
+                executable: Default::default(),
+            })
+            .event(data("name", EventData::String("tls::handshake".into())))
+            .event(data("tls::protocol_version", EventData::Word(0x0304)))
+            .event(data("tlsx::foo", EventData::Word(1)))
+            .event(data("pk::algorithm", EventData::String("rsa".into())))
+            .event(data("ssh::kex", EventData::String("mlkem".into())))
+            .event(Event::ReleaseContext {})
+            .build();
+        group.events_filtered(&["tls".to_string(), "ssh".to_string()]);
+        // Unscoped keys are kept, and a scope must match the whole
+        // prefix before "::"
+        assert_eq!(
+            keys(&group),
+            [
+                "<new_context>",
+                "name",
+                "tls::protocol_version",
+                "ssh::kex",
+                "<release_context>"
+            ]
+        );
+    }
+
+    #[test]
+    fn test_accessors() {
+        let word = EventData::Word(-1);
+        let string = EventData::String("s".into());
+        let blob = EventData::Blob(vec![1, 2]);
+        assert_eq!(word.word(), Some(-1));
+        assert_eq!(word.string(), None);
+        assert_eq!(word.blob(), None);
+        assert_eq!(string.word(), None);
+        assert_eq!(string.string(), Some("s"));
+        assert_eq!(string.blob(), None);
+        assert_eq!(blob.word(), None);
+        assert_eq!(blob.string(), None);
+        assert_eq!(blob.blob(), Some(&[1u8, 2][..]));
+
+        let event = data("k", EventData::Word(1));
+        assert!(event.data("k").is_some());
+        assert!(event.data("other").is_none());
+        assert!(Event::ReleaseContext {}.data("k").is_none());
+    }
+
+    #[test]
+    fn test_context_contains() {
+        let grandchild = Rc::new(RefCell::new(Context::default()));
+        let child = Rc::new(RefCell::new(Context {
+            spans: vec![grandchild.clone()],
+            ..Default::default()
+        }));
+        let root = Context {
+            spans: vec![child.clone()],
+            ..Default::default()
+        };
+        let other = Rc::new(RefCell::new(Context::default()));
+        assert!(root.contains(&child));
+        assert!(root.contains(&grandchild));
+        assert!(!root.contains(&other));
+        assert!(!child.borrow().contains(&child));
+    }
+
+    #[test]
+    fn test_context_serialize() {
+        let child = Context {
+            id: [2; 16],
+            events: BTreeMap::from([("name".to_string(), EventData::String("pk::sign".into()))]),
+            ..Default::default()
+        };
+        let context = Context {
+            id: [1; 16],
+            origin: vec![0xde, 0xad],
+            executable: c"tls-client".into(),
+            start: UNIX_EPOCH + Duration::from_millis(1500),
+            end: UNIX_EPOCH + Duration::from_secs(2),
+            events: BTreeMap::from([
+                (
+                    "name".to_string(),
+                    EventData::String("tls::handshake".into()),
+                ),
+                ("tls::protocol_version".to_string(), EventData::Word(0x0304)),
+                ("tls::blob".to_string(), EventData::Blob(vec![1, 2])),
+            ]),
+            spans: vec![Rc::new(RefCell::new(child))],
+        };
+        // This is the output format of crau-query and crau-monitor
+        assert_eq!(
+            serde_json::to_value(&context).unwrap(),
+            serde_json::json!({
+                "context": "01010101010101010101010101010101",
+                "origin": "dead",
+                "executable": "tls-client",
+                "start": 1.5,
+                "end": 2.0,
+                "events": {
+                    "name": "tls::handshake",
+                    "tls::blob": [1, 2],
+                    "tls::protocol_version": 772,
+                },
+                "spans": [{
+                    "context": "02020202020202020202020202020202",
+                    "origin": "",
+                    "executable": "",
+                    "start": 0.0,
+                    "end": 0.0,
+                    "events": {"name": "pk::sign"},
+                }],
+            })
+        );
+    }
+
+    #[test]
+    fn test_event_group_cbor() {
+        let group = EventGroupBuilder::new([1; 16])
+            .start(Duration::from_nanos(1))
+            .end(Duration::from_nanos(u64::MAX))
+            .event(Event::NewContext {
+                parent: [2; 16],
+                origin: vec![0xde, 0xad],
+                executable: c"tls-client".into(),
+            })
+            .event(data("w", EventData::Word(i64::MIN)))
+            .event(data("s", EventData::String("s".into())))
+            .event(data("b", EventData::Blob(vec![0, 255])))
+            .event(Event::ReleaseContext {})
+            .build();
+        let bytes = serde_cbor::to_vec(&group).unwrap();
+        let decoded: EventGroup = serde_cbor::from_slice(&bytes).unwrap();
+        assert_eq!(format!("{decoded:?}"), format!("{group:?}"));
+
+        // A NewContext recorded without executable is still accepted
+        let group = EventGroupBuilder::new([1; 16])
+            .event(Event::NewContext {
+                parent: [2; 16],
+                origin: Default::default(),
+                executable: Default::default(),
+            })
+            .build();
+        let mut value = serde_cbor::value::to_value(&group).unwrap();
+        if let serde_cbor::Value::Map(map) = &mut value
+            && let Some(serde_cbor::Value::Array(events)) =
+                map.get_mut(&serde_cbor::Value::Text("events".into()))
+            && let serde_cbor::Value::Map(event) = &mut events[0]
+            && let Some(serde_cbor::Value::Map(fields)) =
+                event.get_mut(&serde_cbor::Value::Text("NewContext".into()))
+        {
+            assert!(
+                fields
+                    .remove(&serde_cbor::Value::Text("executable".into()))
+                    .is_some()
+            );
+        } else {
+            panic!("unexpected CBOR structure {value:?}");
+        }
+        let decoded: EventGroup = serde_cbor::value::from_value(value).unwrap();
+        assert!(matches!(
+            &decoded.events()[0],
+            Event::NewContext { executable, .. } if executable.is_empty()
+        ));
+    }
+}

@@ -344,6 +344,7 @@ dependencies = [
  "pest_derive",
  "serde",
  "serde_cbor",
+ "serde_json",
  "serde_with",
  "sysinfo",
  "thiserror",
