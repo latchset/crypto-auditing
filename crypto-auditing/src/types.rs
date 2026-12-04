@@ -248,9 +248,8 @@ impl BuildId {
         Ok(Self(data.to_vec()))
     }
 
-    /// Decodes a build ID from its raw representation,
-    /// `audit_build_id_st`, which is the inverse of
-    /// [`BuildId::to_bytes`]
+    /// Decodes a build ID from its raw representation, as stored in
+    /// the BPF map, which is the inverse of [`BuildId::to_bytes`]
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, Box<dyn std::error::Error>> {
         if bytes.len() < std::mem::size_of::<audit_build_id_st>() {
             return Err("build ID record too short".into());
@@ -261,8 +260,8 @@ impl BuildId {
         Self::from_raw(&raw)
     }
 
-    /// Encodes the build ID into its raw representation,
-    /// `audit_build_id_st`
+    /// Encodes the build ID into its raw representation, as stored
+    /// in the BPF map
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut bytes = vec![0u8; std::mem::size_of::<audit_build_id_st>()];
         let data = std::mem::offset_of!(audit_build_id_st, data);

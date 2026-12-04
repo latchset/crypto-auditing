@@ -30,6 +30,7 @@ libbpf-rs = { version = "0.25.0", default-features = false }
 libbpf-cargo = { version = "0.25.0", default-features = false }
 libbpf-sys = { version = "1", default-features = false }
 libc = "0.2"
+object = { version = "0.41", default-features = false }
 pager = "0.16"
 parse_datetime = "0.14"
 pest = "2"
