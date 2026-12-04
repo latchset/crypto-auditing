@@ -4,18 +4,19 @@
 use anyhow::{Context as _, Result, bail};
 use caps::{CapSet, Capability, CapsHashSet};
 use core::future::Future;
-use crypto_auditing::types::EventGroup;
+use crypto_auditing::types::{BuildId, EventGroup};
 use libbpf_rs::{
-    RingBufferBuilder,
+    MapCore, MapFlags, RingBufferBuilder, UsdtOpts,
     skel::{OpenSkel, SkelBuilder},
 };
 use libbpf_sys::BPF_F_SLEEPABLE;
+use object::{Object as _, ReadCache};
+use std::fs::File;
 use std::io::prelude::*;
 use std::mem::MaybeUninit;
 use std::path::Path;
 use tokio::{
     io::{Interest, unix::AsyncFd},
-    runtime,
     sync::mpsc,
     time::Instant,
 };
@@ -42,6 +43,14 @@ fn bump_memlock_rlimit() -> Result<()> {
     }
 
     Ok(())
+}
+
+/// Returns the GNU build-ID of the ELF `file`, reading only the
+/// necessary parts of it
+fn read_build_id(file: &File) -> object::Result<Option<Vec<u8>>> {
+    let cache = ReadCache::new(file);
+    let object = object::File::parse(&cache)?;
+    Ok(object.build_id()?.map(<[u8]>::to_vec))
 }
 
 struct Tracer {
@@ -121,7 +130,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(size) = config.ringbuf_size {
         open_skel.maps.ringbuf.set_max_entries(size)?;
     }
-    open_skel.progs.new_context.set_flags(BPF_F_SLEEPABLE);
+    open_skel
+        .maps
+        .origins
+        .set_max_entries(config.library.len().try_into()?)?;
     open_skel.progs.string_data.set_flags(BPF_F_SLEEPABLE);
     open_skel.progs.word_data.set_flags(BPF_F_SLEEPABLE);
     open_skel.progs.blob_data.set_flags(BPF_F_SLEEPABLE);
@@ -133,12 +145,49 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let skel = open_skel.load()?;
 
     let mut links = Vec::new();
-    for library in &config.library {
-        if let Ok(link) = skel.progs.new_context.attach_usdt(
+    for (index, library) in config.library.iter().enumerate() {
+        let file = match File::open(library) {
+            Ok(file) => file,
+            Err(e) => {
+                info!(library = %library.display(), error = %e, "unable to open library");
+                continue;
+            }
+        };
+
+        let build_id = match read_build_id(&file) {
+            Ok(Some(build_id)) => match BuildId::try_from(build_id.as_slice()) {
+                Ok(build_id) => build_id,
+                Err(e) => {
+                    info!(library = %library.display(), error = %e, "invalid build-ID");
+                    BuildId::default()
+                }
+            },
+            Ok(None) => {
+                info!(library = %library.display(), "no build-ID found");
+                BuildId::default()
+            }
+            Err(e) => {
+                info!(library = %library.display(), error = %e, "unable to read build-ID");
+                BuildId::default()
+            }
+        };
+        let index = u32::try_from(index)?;
+        skel.maps
+            .origins
+            .update(&index.to_ne_bytes(), &build_id.to_bytes(), MapFlags::ANY)?;
+
+        // Only new_context and new_context_with_data use the cookie
+        let opts = || UsdtOpts {
+            cookie: index.into(),
+            ..Default::default()
+        };
+
+        if let Ok(link) = skel.progs.new_context.attach_usdt_with_opts(
             -1, // any process
             library,
             "crypto_auditing",
             "new_context",
+            opts(),
         ) {
             links.push(link);
         }
@@ -174,11 +223,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ) {
             links.push(link);
         }
-        if let Ok(link) = skel.progs.new_context_with_data.attach_usdt(
+        if let Ok(link) = skel.progs.new_context_with_data.attach_usdt_with_opts(
             -1, // any process
             library,
             "crypto_auditing",
             "new_context_with_data",
+            opts(),
         ) {
             links.push(link);
         }
@@ -194,7 +244,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     start(async {
         let (event_tx, mut event_rx) = mpsc::unbounded_channel::<EventGroup>();
-        let handle = runtime::Handle::current();
         let mut builder = RingBufferBuilder::new();
         builder.add(&skel.maps.ringbuf, |data| {
             if let Err(e) = tracer.write(data) {
@@ -202,12 +251,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             match EventGroup::from_bytes(data) {
                 Ok(group) => {
-                    let event_tx2 = event_tx.clone();
-                    handle.spawn(async move {
-                        if let Err(e) = event_tx2.send(group) {
-                            info!(error = %e, "error sending event group");
-                        }
-                    });
+                    if let Err(e) = event_tx.send(group) {
+                        info!(error = %e, "error sending event group");
+                    }
                 }
                 Err(e) => info!(error = %e, "error deserializing event group"),
             }

@@ -13,6 +13,7 @@
 #endif
 
 #include <bpf/bpf_core_read.h>
+#include <bpf/bpf_tracing.h>
 #include <bpf/usdt.bpf.h>
 #include "audit.h"
 
@@ -34,6 +35,18 @@ struct {
   __uint(type, BPF_MAP_TYPE_RINGBUF);
   __uint(max_entries, 256 * 1024 /* 256 KB */);
 } ringbuf SEC(".maps");
+
+/* Origin (build-ID) of each library the probes are attached to,
+ * indexed by the USDT cookie.  As a uprobe is attached to a specific
+ * inode, the build-ID is fixed for the lifetime of the attachment and
+ * can be read in user space beforehand.
+ */
+struct {
+  __uint(type, BPF_MAP_TYPE_ARRAY);
+  __uint(max_entries, 1);	/* overridden by the number of libraries */
+  __type(key, u32);
+  __type(value, struct audit_build_id_st);
+} origins SEC(".maps");
 
 static __always_inline void
 populate_event_header (struct audit_event_header_st *header,
@@ -63,33 +76,21 @@ get_current_executable (char *buf, size_t size_of_buf)
   return bpf_probe_read_kernel_str (buf, len, name);
 }
 
-static __always_inline int
+static __always_inline long
 record_new_context (struct pt_regs *ctx, long context, long parent)
 {
-  int err;
+  long err;
 
   if (!context)
     {
-      DEBUG ("context must not be zero: %ld\n", -EINVAL);
+      DEBUG ("context must not be zero: %d\n", -EINVAL);
       return -EINVAL;
     }
 
   if (!parent)
     {
-      DEBUG ("parent must not be zero: %ld\n", -EINVAL);
+      DEBUG ("parent must not be zero: %d\n", -EINVAL);
       return -EINVAL;
-    }
-
-  /* Tolerate changes in `struct bpf_stack_build_id` definition in the
-     future with longer hash output. */
-  unsigned char buf[sizeof(struct bpf_stack_build_id) + MAX_BUILD_ID_SIZE];
-  struct bpf_stack_build_id *build_id = (struct bpf_stack_build_id *)buf;
-  err = bpf_get_stack (ctx, buf, bpf_core_type_size (struct bpf_stack_build_id),
-		       BPF_F_USER_STACK | BPF_F_USER_BUILD_ID);
-  if (err < 0)
-    {
-      DEBUG ("unable to extract build-id: %ld\n", err);
-      return err;
     }
 
   struct audit_new_context_event_st *event =
@@ -98,7 +99,7 @@ record_new_context (struct pt_regs *ctx, long context, long parent)
 			 0);
   if (!event)
     {
-      DEBUG ("unable to allocate ringbuf entry: %ld\n", -ENOMEM);
+      DEBUG ("unable to allocate ringbuf entry: %d\n", -ENOMEM);
       return -ENOMEM;
     }
 
@@ -108,30 +109,30 @@ record_new_context (struct pt_regs *ctx, long context, long parent)
 			 context);
   event->parent = parent;
 
+  u32 key = bpf_usdt_cookie (ctx);
+  struct audit_build_id_st *origin = bpf_map_lookup_elem (&origins, &key);
+  if (origin)
+    event->origin = *origin;
+  else
+    {
+      DEBUG ("unknown origin: %u\n", key);
+      event->origin.size = 0;
+    }
+
   err = get_current_executable (event->executable, sizeof(event->executable));
   if (err < 0)
     DEBUG ("unable to get current executable: %ld\n", err);
 
-  if (BPF_CORE_READ_BITFIELD(build_id, status) & BPF_STACK_BUILD_ID_VALID)
-    {
-      event->origin_size = bpf_core_field_size (build_id->build_id);
-      bpf_core_read (event->origin, event->origin_size, &build_id->build_id);
-    }
-
   bpf_ringbuf_submit (event, 0);
   return 0;
-
- error:
-  bpf_ringbuf_discard (event, 0);
-  return err;
 }
 
-static __always_inline int
+static __always_inline long
 record_release_context (struct pt_regs *ctx, long context)
 {
   if (!context)
     {
-      DEBUG ("context must not be zero: %ld\n", -EINVAL);
+      DEBUG ("context must not be zero: %d\n", -EINVAL);
       return -EINVAL;
     }
 
@@ -141,7 +142,7 @@ record_release_context (struct pt_regs *ctx, long context)
 			 0);
   if (!event)
     {
-      DEBUG ("unable to allocate ringbuf entry: %ld\n", -ENOMEM);
+      DEBUG ("unable to allocate ringbuf entry: %d\n", -ENOMEM);
       return -ENOMEM;
     }
 
@@ -181,15 +182,15 @@ read_user_str (void *dst, u32 size, const void *unsafe_ptr)
     }
 }
 
-static __always_inline int
+static __always_inline long
 record_word_data (struct pt_regs *ctx, long context, const char *key_ptr,
 		  long value)
 {
-  int err;
+  long err;
 
   if (!context)
     {
-      DEBUG ("context must not be zero: %ld\n", -EINVAL);
+      DEBUG ("context must not be zero: %d\n", -EINVAL);
       return -EINVAL;
     }
 
@@ -199,7 +200,7 @@ record_word_data (struct pt_regs *ctx, long context, const char *key_ptr,
 			 0);
   if (!event)
     {
-      DEBUG ("unable to allocate ringbuf entry: %ld\n", -ENOMEM);
+      DEBUG ("unable to allocate ringbuf entry: %d\n", -ENOMEM);
       return -ENOMEM;
     }
 
@@ -225,15 +226,15 @@ record_word_data (struct pt_regs *ctx, long context, const char *key_ptr,
   return err;
 }
 
-static __always_inline int
+static __always_inline long
 record_string_data (struct pt_regs *ctx, long context, const char *key_ptr,
 		    const char *value_ptr)
 {
-  int err;
+  long err;
 
   if (!context)
     {
-      DEBUG ("context must not be zero: %ld\n", -EINVAL);
+      DEBUG ("context must not be zero: %d\n", -EINVAL);
       return -EINVAL;
     }
 
@@ -243,7 +244,7 @@ record_string_data (struct pt_regs *ctx, long context, const char *key_ptr,
 			 0);
   if (!event)
     {
-      DEBUG ("unable to allocate ringbuf entry: %ld\n", -ENOMEM);
+      DEBUG ("unable to allocate ringbuf entry: %d\n", -ENOMEM);
       return -ENOMEM;
     }
 
@@ -277,14 +278,14 @@ record_string_data (struct pt_regs *ctx, long context, const char *key_ptr,
   return err;
 }
 
-static __always_inline int
+static __always_inline long
 record_blob_data (struct pt_regs *ctx, long context, const char *key_ptr)
 {
-  int err;
+  long err;
 
   if (!context)
     {
-      DEBUG ("context must not be zero: %ld\n", -EINVAL);
+      DEBUG ("context must not be zero: %d\n", -EINVAL);
       return -EINVAL;
     }
 
@@ -308,7 +309,7 @@ record_blob_data (struct pt_regs *ctx, long context, const char *key_ptr)
 			 0);
   if (!event)
     {
-      DEBUG ("unable to allocate ringbuf entry: %ld\n", -ENOMEM);
+      DEBUG ("unable to allocate ringbuf entry: %d\n", -ENOMEM);
       return -ENOMEM;
     }
 
@@ -357,15 +358,15 @@ record_blob_data (struct pt_regs *ctx, long context, const char *key_ptr)
 /* This is similar to record_blob_data but always assumes VALUE_PTR is
  * present.
  */
-static __always_inline int
+static __always_inline long
 record_blob_data_explicit (struct pt_regs *ctx, long context, const char *key_ptr,
 			   const void *value_ptr, unsigned long value_size)
 {
-  int err;
+  long err;
 
   if (!context)
     {
-      DEBUG ("context must not be zero: %ld\n", -EINVAL);
+      DEBUG ("context must not be zero: %d\n", -EINVAL);
       return -EINVAL;
     }
 
@@ -388,7 +389,7 @@ record_blob_data_explicit (struct pt_regs *ctx, long context, const char *key_pt
 			 0);
   if (!event)
     {
-      DEBUG ("unable to allocate ringbuf entry: %ld\n", -ENOMEM);
+      DEBUG ("unable to allocate ringbuf entry: %d\n", -ENOMEM);
       return -ENOMEM;
     }
 
@@ -425,18 +426,18 @@ record_blob_data_explicit (struct pt_regs *ctx, long context, const char *key_pt
   return err;
 }
 
-static __always_inline int
+static __always_inline long
 record_data (struct pt_regs *ctx,
 	     long context,
 	     const struct crypto_auditing_data *array_ptr,
 	     unsigned long array_size)
 {
   struct crypto_auditing_data events[MAX_EVENTS];
-  int err;
+  long err;
 
   if (!context)
     {
-      DEBUG ("context must not be zero: %ld\n", -EINVAL);
+      DEBUG ("context must not be zero: %d\n", -EINVAL);
       return -EINVAL;
     }
 
@@ -493,22 +494,22 @@ record_data (struct pt_regs *ctx,
   return err;
 }
 
-static __always_inline int
+static __always_inline long
 record_new_context_with_data (struct pt_regs *ctx, long context, long parent,
 			      struct crypto_auditing_data *array_ptr,
 			      unsigned long array_size)
 {
-  int err;
+  long err;
 
   if (!context)
     {
-      DEBUG ("context must not be zero: %ld\n", -EINVAL);
+      DEBUG ("context must not be zero: %d\n", -EINVAL);
       return -EINVAL;
     }
 
   if (!parent)
     {
-      DEBUG ("parent must not be zero: %ld\n", -EINVAL);
+      DEBUG ("parent must not be zero: %d\n", -EINVAL);
       return -EINVAL;
     }
 

@@ -23,6 +23,7 @@ crypto-auditing.workspace = true
 libbpf-rs.workspace = true
 libbpf-sys.workspace = true
 libc.workspace = true
+object = { workspace = true, features = ["elf", "read_core", "std"] }
 serde.workspace = true
 serde_cbor.workspace = true
 serde_with.workspace = true
