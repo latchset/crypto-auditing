@@ -524,6 +524,54 @@ mod tests {
     }
 
     #[test]
+    fn test_data_types() {
+        let schema = Schema::parse(
+            r#"
+            scope a {
+              context a {
+                string: string;
+                blob: blob;
+                bool: bool;
+                uint8: uint8;
+                uint16: uint16;
+                uint32: uint32;
+                uint64: uint64;
+                int8: int8;
+                int16: int16;
+                int32: int32;
+                int64: int64;
+              }
+            }
+            "#,
+        )
+        .expect("unable to parse schema");
+        let types: Vec<_> = schema.scopes[0].context_events[0]
+            .events
+            .iter()
+            .map(|event| match event {
+                Event::DataEvent(DataEvent { name, ty }) => {
+                    assert_eq!(name, &format!("{ty:?}").to_lowercase());
+                    format!("{ty:?}")
+                }
+                _ => panic!("unexpected event {event:?}"),
+            })
+            .collect();
+        assert_eq!(
+            types,
+            [
+                "String", "Blob", "Bool", "UInt8", "UInt16", "UInt32", "UInt64", "Int8", "Int16",
+                "Int32", "Int64"
+            ]
+        );
+    }
+
+    #[test]
+    fn test_errors() {
+        assert_eq!(ValueError {}.to_string(), "invalid value");
+        assert_eq!(NameParseError {}.to_string(), "parsing name failed");
+    }
+
+    #[test]
     fn test_name() {
         let name = Name::try_from("tls::handshake").unwrap();
         assert_eq!(name, Name::new("tls", "handshake"));
