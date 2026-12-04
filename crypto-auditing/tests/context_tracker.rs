@@ -486,3 +486,136 @@ fn test_flush_keeps_larval_parents() {
     assert_eq!(roots[0].spans[0].borrow().name(), Some("c2"));
     assert_eq!(roots[1].spans[0].borrow().name(), Some("a::a2"));
 }
+
+// A `name` event without a preceding `new_context` creates a root
+// context, as does a second `name` event for an already named context
+#[traced_test]
+#[test]
+fn test_name_without_new_context() {
+    let mut tracker = ContextTracker::new(None);
+    tracker.set_schema(Schema::parse(SCHEMA).expect("unable to parse schema"));
+    let g1 = EventGroupBuilder::new(C1)
+        .start(Duration::from_secs(1))
+        .end(Duration::from_secs(2))
+        .event(name_event("a::a1"))
+        .event(name_event("a::a2"))
+        .build();
+
+    assert_eq!(tracker.handle_event_group(&g1), 2);
+    let roots: Vec<_> = tracker.flush_all().collect();
+    let names: Vec<_> = roots.iter().map(|c| c.name()).collect();
+    assert_eq!(names, [Some("a::a1"), Some("a::a2")]);
+}
+
+// Events which cannot be handled are skipped, without affecting the
+// subsequent events in the same group
+#[traced_test]
+#[test]
+fn test_invalid_events() {
+    let mut tracker = ContextTracker::new(None);
+    let g1 = EventGroupBuilder::new(C1)
+        .start(Duration::from_secs(1))
+        .end(Duration::from_secs(2))
+        .event(context_event(ROOT))
+        .event(Event::Data {
+            key: "name".to_string(),
+            value: EventData::Word(1),
+        })
+        .event(name_event("c1"))
+        .build();
+    // Data for an unknown context
+    let g2 = EventGroupBuilder::new(C2)
+        .start(Duration::from_secs(1))
+        .end(Duration::from_secs(2))
+        .event(Event::Data {
+            key: "k".to_string(),
+            value: EventData::Word(1),
+        })
+        .build();
+
+    assert_eq!(tracker.handle_event_group(&g1), 1);
+    assert!(logs_contain("error while handling event"));
+    assert_eq!(tracker.handle_event_group(&g2), 0);
+    assert!(logs_contain("no corresponding context found"));
+    assert_eq!(tracker.context_count(), 1);
+
+    let roots: Vec<_> = tracker.flush_all().collect();
+    assert_eq!(roots.len(), 1);
+    assert_eq!(roots[0].name(), Some("c1"));
+}
+
+// This results in the following tree:
+//
+// ROOT -> C1 ("unscoped")
+//   |
+//   +---> C2 ("b::b1")
+//
+// * an explicit parent-child relationship between C1 and C2 is
+//   asserted, but the schema cannot be consulted for C1 ("unscoped"),
+//   thus C2 ("b::b1") becomes a top-level
+#[traced_test]
+#[test]
+fn test_implicit_unscoped_parent() {
+    let mut tracker = ContextTracker::new(None);
+    tracker.set_schema(Schema::parse(SCHEMA).expect("unable to parse schema"));
+    let g1 = EventGroupBuilder::new(C1)
+        .start(Duration::from_secs(1))
+        .end(Duration::from_secs(2))
+        .event(context_event(ROOT))
+        .event(name_event("unscoped"))
+        .build();
+    let g2 = EventGroupBuilder::new(C2)
+        .start(Duration::from_secs(1))
+        .end(Duration::from_secs(2))
+        .event(context_event(C1))
+        .build();
+    let g3 = EventGroupBuilder::new(C2)
+        .start(Duration::from_secs(1))
+        .end(Duration::from_secs(2))
+        .event(context_event(C2))
+        .event(name_event("b::b1"))
+        .build();
+
+    assert_eq!(tracker.handle_event_group(&g1), 1);
+    assert_eq!(tracker.handle_event_group(&g2), 0);
+    assert_eq!(tracker.handle_event_group(&g3), 1);
+    assert!(logs_contain("unable to parse parent name"));
+
+    let roots: Vec<_> = tracker.flush_all().collect();
+    let names: Vec<_> = roots.iter().map(|c| c.name()).collect();
+    assert_eq!(names, [Some("unscoped"), Some("b::b1")]);
+}
+
+// Larval contexts are discarded when flushed, unless they are newer
+#[traced_test]
+#[test]
+fn test_flush_larval() {
+    let at = |secs| UNIX_EPOCH + Duration::from_secs(secs);
+    let mut tracker = ContextTracker::new(Some(UNIX_EPOCH));
+    let larval = |id, secs| {
+        EventGroupBuilder::new(id)
+            .start(Duration::from_secs(secs))
+            .end(Duration::from_secs(secs))
+            .event(context_event(id))
+            .build()
+    };
+    assert_eq!(tracker.handle_event_group(&larval(C1, 1)), 0);
+    assert_eq!(tracker.handle_event_group(&larval(C2, 3)), 0);
+    assert_eq!(tracker.flush(at(2)).count(), 0);
+
+    // C1 is no longer known, while C2 is
+    let named = |id| {
+        EventGroupBuilder::new(id)
+            .start(Duration::from_secs(4))
+            .end(Duration::from_secs(4))
+            .event(name_event("named"))
+            .build()
+    };
+    assert_eq!(tracker.handle_event_group(&named(C1)), 1);
+    assert_eq!(tracker.handle_event_group(&named(C2)), 1);
+    let roots: Vec<_> = tracker.flush_all().collect();
+    // C1 is created anew, while C2 keeps the start time of the larval
+    // context
+    let starts: Vec<_> = roots.iter().map(|c| (c.id, c.start)).collect();
+    assert_eq!(starts, [(C1, at(4)), (C2, at(3))]);
+}
