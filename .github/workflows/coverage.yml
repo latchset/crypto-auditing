@@ -1,0 +1,175 @@
+name: Code Coverage
+
+on:
+  push:
+    branches: [ "main" ]
+    paths:
+      - '**.rs'
+      - '**/Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/coverage.yml'
+  pull_request:
+    branches: [ "main" ]
+    paths:
+      - '**.rs'
+      - '**/Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/coverage.yml'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: coverage-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  coverage:
+    name: Generate Coverage Report
+    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]'
+
+    steps:
+    - uses: actions/checkout@v7
+    - name: Install cargo-tarpaulin
+      uses: taiki-e/install-action@v2
+      with:
+        tool: cargo-tarpaulin
+    - name: Install grcov for merging coverage
+      uses: taiki-e/install-action@v2
+      with:
+        tool: grcov
+
+    - name: Run coverage
+      run: |
+        mkdir -p coverage-raw
+        cargo tarpaulin --engine llvm --workspace \
+          --exclude crypto-auditing-agent \
+          --exclude crypto-auditing-agent-dev \
+          --ignore-panics --out Lcov --output-dir coverage-raw
+
+        mkdir -p coverage/html
+
+        # Generate JSON report with grcov
+        grcov coverage-raw/lcov.info \
+          --source-dir . \
+          --output-type covdir \
+          --output-path coverage/coverage.json \
+          --branch \
+          --ignore-not-existing \
+          --ignore "**/dev/*" \
+          --ignore "**/tests/*" \
+          --ignore "**/target/*"
+
+        # Generate HTML report with grcov
+        grcov coverage-raw/lcov.info \
+          --source-dir . \
+          --output-type html \
+          --output-path coverage \
+          --branch \
+          --ignore-not-existing \
+          --ignore "**/dev/*" \
+          --ignore "**/tests/*" \
+          --ignore "**/target/*"
+
+        # Extract coverage percentage from the generated JSON file
+        CURRENT_COVERAGE=$(jq -r '.message' coverage/html/coverage.json | sed 's/%//')
+        echo "CURRENT_COVERAGE=$CURRENT_COVERAGE" >> $GITHUB_ENV
+        echo "Combined coverage: $CURRENT_COVERAGE%"
+        echo "Combined coverage: $CURRENT_COVERAGE%" >> $GITHUB_STEP_SUMMARY
+
+    - name: Store coverage percentage for main branch
+      if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+      run: |
+        # Store in a simple text file artifact for PR comparisons
+        mkdir -p coverage-baseline
+        echo "$CURRENT_COVERAGE" > coverage-baseline/main-coverage.txt
+
+    - name: Upload baseline coverage
+      if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+      uses: actions/upload-artifact@v7
+      with:
+        name: coverage-baseline
+        path: coverage-baseline/main-coverage.txt
+        retention-days: 90
+
+    - name: Get main branch coverage for comparison
+      if: github.event_name == 'pull_request'
+      uses: actions/github-script@v9
+      with:
+        script: |
+          // Find the latest successful coverage run on main that has the baseline artifact
+          const { data: runs } = await github.rest.actions.listWorkflowRuns({
+            owner: context.repo.owner,
+            repo: context.repo.repo,
+            workflow_id: 'coverage.yml',
+            status: 'completed',
+            conclusion: 'success',
+            branch: 'main',
+            per_page: 10
+          });
+
+          for (const run of runs.workflow_runs) {
+            try {
+              const { data: artifacts } = await github.rest.actions.listWorkflowRunArtifacts({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                run_id: run.id
+              });
+
+              const baselineArtifact = artifacts.artifacts.find(a => a.name === 'coverage-baseline');
+              if (baselineArtifact) {
+                core.exportVariable('BASELINE_RUN_ID', run.id.toString());
+                console.log(`Found baseline artifact in run ${run.id}`);
+                return;
+              }
+            } catch (error) {
+              console.log(`Error checking run ${run.id}: ${error.message}`);
+            }
+          }
+
+          console.log('No baseline artifact found in recent main branch runs');
+          core.exportVariable('BASELINE_RUN_ID', '');
+
+    - name: Download baseline artifact
+      if: github.event_name == 'pull_request' && env.BASELINE_RUN_ID != ''
+      uses: actions/download-artifact@v8
+      with:
+        name: coverage-baseline
+        path: coverage-baseline/
+        github-token: ${{ secrets.GITHUB_TOKEN }}
+        run-id: ${{ env.BASELINE_RUN_ID }}
+      continue-on-error: true
+
+    - name: Save coverage data for PR comment
+      if: github.event_name == 'pull_request'
+      run: |
+        if [ -f coverage-baseline/main-coverage.txt ]; then
+          MAIN_COVERAGE=$(cat coverage-baseline/main-coverage.txt)
+          echo "Using stored main branch coverage: $MAIN_COVERAGE%"
+        else
+          MAIN_COVERAGE=0.00
+          echo "No baseline coverage found, using 0.00%"
+        fi
+        mkdir -p coverage-comment
+        echo "$CURRENT_COVERAGE" > coverage-comment/pr-coverage.txt
+        echo "$MAIN_COVERAGE" > coverage-comment/main-coverage.txt
+        echo "${{ github.event.pull_request.number }}" > coverage-comment/pr-number.txt
+
+    - name: Upload coverage comment data
+      if: github.event_name == 'pull_request'
+      uses: actions/upload-artifact@v7
+      with:
+        name: coverage-comment
+        path: coverage-comment/
+
+    - name: Upload coverage report
+      uses: actions/upload-artifact@v7
+      with:
+        name: coverage-report
+        path: coverage/html/
+        retention-days: 30
