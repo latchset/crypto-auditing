@@ -13,6 +13,7 @@
 #endif
 
 #include <bpf/bpf_core_read.h>
+#include <bpf/bpf_tracing.h>
 #include <bpf/usdt.bpf.h>
 #include "audit.h"
 
@@ -34,6 +35,18 @@ struct {
   __uint(type, BPF_MAP_TYPE_RINGBUF);
   __uint(max_entries, 256 * 1024 /* 256 KB */);
 } ringbuf SEC(".maps");
+
+/* Origin (build-ID) of each library the probes are attached to,
+ * indexed by the USDT cookie.  As a uprobe is attached to a specific
+ * inode, the build-ID is fixed for the lifetime of the attachment and
+ * can be read in user space beforehand.
+ */
+struct {
+  __uint(type, BPF_MAP_TYPE_ARRAY);
+  __uint(max_entries, 1);	/* overridden by the number of libraries */
+  __type(key, u32);
+  __type(value, struct audit_build_id_st);
+} origins SEC(".maps");
 
 static __always_inline void
 populate_event_header (struct audit_event_header_st *header,
@@ -80,18 +93,6 @@ record_new_context (struct pt_regs *ctx, long context, long parent)
       return -EINVAL;
     }
 
-  /* Tolerate changes in `struct bpf_stack_build_id` definition in the
-     future with longer hash output. */
-  unsigned char buf[sizeof(struct bpf_stack_build_id) + MAX_BUILD_ID_SIZE];
-  struct bpf_stack_build_id *build_id = (struct bpf_stack_build_id *)buf;
-  err = bpf_get_stack (ctx, buf, bpf_core_type_size (struct bpf_stack_build_id),
-		       BPF_F_USER_STACK | BPF_F_USER_BUILD_ID);
-  if (err < 0)
-    {
-      DEBUG ("unable to extract build-id: %ld\n", err);
-      return err;
-    }
-
   struct audit_new_context_event_st *event =
     bpf_ringbuf_reserve (&ringbuf,
 			 sizeof(struct audit_new_context_event_st),
@@ -108,22 +109,22 @@ record_new_context (struct pt_regs *ctx, long context, long parent)
 			 context);
   event->parent = parent;
 
+  u32 key = bpf_usdt_cookie (ctx);
+  struct audit_build_id_st *origin = bpf_map_lookup_elem (&origins, &key);
+  if (origin)
+    event->origin = *origin;
+  else
+    {
+      DEBUG ("unknown origin: %u\n", key);
+      event->origin.size = 0;
+    }
+
   err = get_current_executable (event->executable, sizeof(event->executable));
   if (err < 0)
     DEBUG ("unable to get current executable: %ld\n", err);
 
-  if (BPF_CORE_READ_BITFIELD(build_id, status) & BPF_STACK_BUILD_ID_VALID)
-    {
-      event->origin.size = bpf_core_field_size (build_id->build_id);
-      bpf_core_read (event->origin.data, event->origin.size, &build_id->build_id);
-    }
-
   bpf_ringbuf_submit (event, 0);
   return 0;
-
- error:
-  bpf_ringbuf_discard (event, 0);
-  return err;
 }
 
 static __always_inline long
