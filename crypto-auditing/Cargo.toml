@@ -34,4 +34,5 @@ tracing.workspace = true
 bindgen.workspace = true
 
 [dev-dependencies]
+serde_json.workspace = true
 tracing-test = { workspace = true, features = ["no-env-filter"] }
