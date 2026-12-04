@@ -25,8 +25,16 @@ jobs:
         - uses: EmbarkStudios/cargo-deny-action@v2
 
   build:
-    name: Fedora tests
+    name: Fedora tests (${{ matrix.runtime }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runtime: tokio-uring
+            agent-features: ""
+          - runtime: tokio
+            agent-features: --no-default-features
     container:
       image: ghcr.io/latchset/crypto-auditing:main
       options: --privileged
@@ -44,7 +52,10 @@ jobs:
     - name: Run integration tests
       run: |
         cd agent
-        cargo test --verbose
+        cargo test --verbose ${{ matrix.agent-features }}
         cd -
     - name: Run clippy
-      run: cargo clippy
+      run: |
+        cargo clippy
+        cd agent
+        cargo clippy ${{ matrix.agent-features }}
