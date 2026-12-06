@@ -237,6 +237,13 @@ record_string_data (struct pt_regs *ctx, long context, const char *key_ptr,
       return -EINVAL;
     }
 
+  /* A NULL value means the data is not available, e.g., the hash
+   * algorithm is not yet determined; skip it without treating it as
+   * an error.
+   */
+  if (!value_ptr)
+    return 0;
+
   struct audit_blob_data_event_st *event =
     bpf_ringbuf_reserve (&ringbuf,
 			 sizeof(struct audit_blob_data_event_st),
@@ -374,13 +381,6 @@ record_blob_data_explicit (struct pt_regs *ctx, long context, const char *key_pt
       DEBUG ("value size out of range: %lu\n", value_size);
       return -EINVAL;
     }
-
-  /* A NULL value means the data is not available, e.g., the hash
-   * algorithm is not yet determined; skip it without treating it as
-   * an error.
-   */
-  if (!value_ptr)
-    return 0;
 
   struct audit_blob_data_event_st *event =
     bpf_ringbuf_reserve (&ringbuf,
