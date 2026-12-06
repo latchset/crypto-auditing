@@ -129,11 +129,12 @@ record_new_context (struct pt_regs *ctx, long context, long parent)
 static __always_inline long
 record_release_context (struct pt_regs *ctx, long context)
 {
+  /* We follow the same sementics as free; a NULL context means the
+   * context is not used anymore; skip it without treating it as an
+   * error.
+   */
   if (!context)
-    {
-      DEBUG ("context must not be zero: %d\n", -EINVAL);
-      return -EINVAL;
-    }
+    return 0;
 
   struct audit_release_context_event_st *event =
     bpf_ringbuf_reserve (&ringbuf,
