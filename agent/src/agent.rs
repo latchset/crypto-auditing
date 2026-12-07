@@ -13,7 +13,7 @@ use libbpf_sys::BPF_F_SLEEPABLE;
 use object::{Object as _, ReadCache};
 use std::fs::File;
 use std::io::prelude::*;
-use std::mem::MaybeUninit;
+use std::mem::{self, MaybeUninit};
 use std::path::Path;
 use tokio::{
     io::{Interest, unix::AsyncFd},
@@ -127,9 +127,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let skel_builder = AuditSkelBuilder::default();
     let mut storage = MaybeUninit::uninit();
     let mut open_skel = skel_builder.open(&mut storage)?;
-    if let Some(size) = config.ringbuf_size {
-        open_skel.maps.ringbuf.set_max_entries(size)?;
-    }
+    let ringbuf_size = config.ringbuf_size.unwrap_or(256 * 1024);
+    open_skel.maps.ringbuf.set_max_entries(ringbuf_size)?;
     open_skel
         .maps
         .origins
@@ -274,6 +273,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let fd = unsafe { AsyncFd::register_with_interest(rb.epoll_fd(), Interest::READABLE)? };
         let pid = unsafe { libc::getpid() };
         let mut writer = log_writer::LogWriter::from_config(&config).await?;
+        let mut groups = Vec::new();
 
         loop {
             tokio::select! {
@@ -293,14 +293,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     }
                 },
 
-                Some(group) = event_rx.recv() => {
-                    // Ignore groups from ourselves
-                    if group.matches_pid(pid) {
-                        debug!("skipping group as pid matches the self");
-                        continue;
-                    }
+                _ = event_rx.recv_many(&mut groups, ringbuf_size as usize) => {
+                    for group in mem::take(&mut groups) {
+                        // Ignore groups from ourselves
+                        if group.matches_pid(pid) {
+                            debug!("skipping group as pid matches the self");
+                            continue;
+                        }
 
-                    writer.push_group(group);
+                        writer.push_group(group);
+                    }
                 },
 
                 () = tokio::time::sleep(writer.timeout()) => {},
