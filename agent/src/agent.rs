@@ -272,6 +272,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         caps::drop(None, CapSet::Permitted, Capability::CAP_SETUID)?;
 
         let fd = unsafe { AsyncFd::register_with_interest(rb.epoll_fd(), Interest::READABLE)? };
+        let pid = unsafe { libc::getpid() };
         let mut writer = log_writer::LogWriter::from_config(&config).await?;
 
         loop {
@@ -294,7 +295,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
                 Some(group) = event_rx.recv() => {
                     // Ignore groups from ourselves
-                    if group.matches_pid(unsafe { libc::getpid() }) {
+                    if group.matches_pid(pid) {
                         debug!("skipping group as pid matches the self");
                         continue;
                     }
