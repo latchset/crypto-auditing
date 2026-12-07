@@ -6,6 +6,7 @@ use anyhow::{Context as _, Result, bail};
 use crypto_auditing::types::EventGroup;
 use probe::probe;
 use serde_cbor::{Serializer, ser::IoWrite};
+use std::mem;
 use std::path::PathBuf;
 use time::{OffsetDateTime, macros::format_description};
 use tokio::time::{Duration, Instant};
@@ -94,7 +95,7 @@ impl LogWriter {
             {
                 last.coalesce(&mut group)
             }
-            _ => self.groups.push(group.clone()),
+            _ => self.groups.push(group),
         }
         self.pending_events += 1;
     }
@@ -181,7 +182,7 @@ impl LogWriter {
 
     pub async fn flush(&mut self) -> Result<()> {
         self.pending_events = 0;
-        for group in self.groups.clone() {
+        for group in mem::take(&mut self.groups) {
             if self.should_rotate_after(self.written_events) {
                 self.rotate().await?;
             }
@@ -193,7 +194,6 @@ impl LogWriter {
             );
             self.written_events += group.events().len();
         }
-        self.groups.clear();
         self.instant = Instant::now();
 
         Ok(())
