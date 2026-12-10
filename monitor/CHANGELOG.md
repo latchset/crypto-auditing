@@ -1,3 +1,8 @@
+0.4.1
+-----
+- Moved the sample configuration file under the crate
+
+
 0.4.0
 -----
 - Flushed contexts at their own timeouts, and all remaining contexts on

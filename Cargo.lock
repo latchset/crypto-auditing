@@ -336,7 +336,7 @@ checksum = "773648b94d0e5d620f64f280777445740e61fe701025087ec8b57f45c791888b"
 
 [[package]]
 name = "crypto-auditing"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "bindgen",
  "libc",
@@ -354,7 +354,7 @@ dependencies = [
 
 [[package]]
 name = "crypto-auditing-agent"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anyhow",
  "bytes",
@@ -383,7 +383,7 @@ dependencies = [
 
 [[package]]
 name = "crypto-auditing-agent-dev"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anyhow",
  "crypto-auditing",
@@ -395,7 +395,7 @@ dependencies = [
 
 [[package]]
 name = "crypto-auditing-event-monitor"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -418,7 +418,7 @@ dependencies = [
 
 [[package]]
 name = "crypto-auditing-log-parser"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -440,7 +440,7 @@ dependencies = [
 
 [[package]]
 name = "crypto-auditing-log-parser-dev"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "crypto-auditing",
 ]
