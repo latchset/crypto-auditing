@@ -1,3 +1,12 @@
+0.4.1
+-----
+- The log-parser now streams root contexts to stdout as they are
+  flushed, instead of accumulating them in memory
+- The pager is set up before processing the log, and detected a broken
+  pipe also when wrapped in `serde_json::Error`
+- Moved the sample configuration file under the crate
+
+
 0.4.0
 -----
 - Used the built-in event schema for reconstructing context hierarchy

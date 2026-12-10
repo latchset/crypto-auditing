@@ -1,3 +1,19 @@
+0.4.1
+-----
+- Added `BuildId` type representing the ELF build-ID of a library,
+  along with `MAX_BUILD_ID_SIZE` and `BuildIdTooLong` error, with
+  conversions from and to the raw `audit_build_id_st` representation;
+  `EventGroup::from_bytes` now decodes the `origin` field through it
+- Added a benchmark for `ContextTracker`, behind the `encode` feature
+- Fixed `EventGroup::from_bytes` to return an error, instead of
+  panicking, if the value size of string or blob data events is 0 or
+  exceeds `VALUE_SIZE`
+- Fixed the schema parser to reject empty identifiers in scope,
+  context, and pattern names
+- Added unit tests for the `types`, `trace`, `context_tracker`, and
+  `schema` modules
+
+
 0.4.0
 -----
 - Removed `event_broker` module, along with the deprecated

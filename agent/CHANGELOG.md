@@ -1,3 +1,33 @@
+0.4.1
+-----
+- The agent now reads the ELF build-ID of each library when attaching
+  the BPF program, instead of looking it up on every `new_context`
+  event
+- The agent now sends event groups directly from the ring buffer
+  callback, without spawning a task for each event group, and receives
+  successive event groups at once, without flushing the log writer
+- Avoided cloning event groups in the log writer, and moved the
+  `getpid` call out of the event handling loop
+- Reported USDT attachment failures per library, warning if a library
+  cannot be opened or has no attached probes
+- The agent now shows warnings by default, if `RUST_LOG` is unset
+- Partial writes when tokio-uring is used is now handled
+  properly. This required to bump `tokio-uring` dependency to `0.5`
+- Fixed handling of data arrays with `MAX_EVENTS` entries, whose
+  fields were previously all dropped
+- Fixed string data being reported with size 0 on kernels before
+  6.12, by returning the length from the `read_user_str` fallback
+- Fixed the BPF program to initialize the data array before reading
+  it, so the program also loads on kernels before 6.3
+- Fixed the misplaced `NULL` check, so `NULL` string data is ignored
+  rather than blob data, and `NULL` context in `release_context` is
+  ignored rather than treated as an error
+- Fixed the BPF program to use correct integral types, propagating
+  errors returned by BPF helpers as-is
+- Moved the systemd unit and the sample configuration file under the
+  crate
+
+
 0.4.0
 -----
 - Added `--ringbuf-size` option and `ringbuf_size` configuration to
