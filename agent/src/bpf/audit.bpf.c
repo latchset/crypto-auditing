@@ -177,9 +177,18 @@ read_user_str (void *dst, u32 size, const void *unsafe_ptr)
 	return -EINVAL;
 
       long err = bpf_copy_from_user (dst, size, unsafe_ptr);
-      if (!err)
-	((u8 *)dst)[size - 1] = '\0';
-      return err;
+      if (err < 0)
+	return err;
+
+      ((u8 *)dst)[size - 1] = '\0';
+
+      /* Return the length including the NUL, as
+       * bpf_copy_from_user_str does.
+       */
+      for (u32 i = 0; i < size; i++)
+	if (((u8 *)dst)[i] == '\0')
+	  return i + 1;
+      return size;
     }
 }
 
@@ -433,7 +442,10 @@ record_data (struct pt_regs *ctx,
 	     const struct crypto_auditing_data *array_ptr,
 	     unsigned long array_size)
 {
-  struct crypto_auditing_data events[MAX_EVENTS];
+  /* Older verifiers (before 6.3) require the stack memory passed to
+   * bpf_copy_from_user to be initialized if the size is not constant.
+   */
+  struct crypto_auditing_data events[MAX_EVENTS] = {};
   long err;
 
   if (!context)
@@ -447,7 +459,6 @@ record_data (struct pt_regs *ctx,
       DEBUG ("value size out of range: %lu\n", array_size);
       return -EINVAL;
     }
-  array_size &= MAX_EVENTS - 1;
 
   err = read_user (events,
 		   array_size * sizeof (struct crypto_auditing_data),
@@ -458,8 +469,14 @@ record_data (struct pt_regs *ctx,
       return err;
     }
 
-  for (unsigned long i = 0; i < array_size; i++)
+  /* Use a constant bound: older verifiers cannot always prove from
+   * ARRAY_SIZE that I stays inside EVENTS.
+   */
+  for (unsigned long i = 0; i < MAX_EVENTS; i++)
     {
+      if (i >= array_size)
+	break;
+
       switch (events[i].value_size)
 	{
 	case DATA_TYPE_WORD:
