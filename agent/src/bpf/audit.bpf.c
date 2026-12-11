@@ -459,7 +459,6 @@ record_data (struct pt_regs *ctx,
       DEBUG ("value size out of range: %lu\n", array_size);
       return -EINVAL;
     }
-  array_size &= MAX_EVENTS - 1;
 
   err = read_user (events,
 		   array_size * sizeof (struct crypto_auditing_data),
@@ -470,8 +469,14 @@ record_data (struct pt_regs *ctx,
       return err;
     }
 
-  for (unsigned long i = 0; i < array_size; i++)
+  /* Use a constant bound: older verifiers cannot always prove from
+   * ARRAY_SIZE that I stays inside EVENTS.
+   */
+  for (unsigned long i = 0; i < MAX_EVENTS; i++)
     {
+      if (i >= array_size)
+	break;
+
       switch (events[i].value_size)
 	{
 	case DATA_TYPE_WORD:
