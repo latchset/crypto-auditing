@@ -20,7 +20,7 @@ use tokio::{
     sync::mpsc,
     time::Instant,
 };
-use tracing::{debug, info};
+use tracing::{debug, info, warn};
 use tracing_subscriber::{EnvFilter, filter::LevelFilter, fmt, prelude::*};
 
 mod config;
@@ -147,12 +147,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     open_skel.progs.data.set_flags(BPF_F_SLEEPABLE);
     let skel = open_skel.load()?;
 
+    // Each probe is named after the BPF program that handles it
+    macro_rules! probes {
+        ($($name:ident),* $(,)?) => {
+            [$((stringify!($name), &skel.progs.$name)),*]
+        };
+    }
+    let probes = probes![
+        new_context,
+        word_data,
+        string_data,
+        blob_data,
+        data,
+        new_context_with_data,
+        release_context,
+    ];
+
     let mut links = Vec::new();
     for (index, library) in config.library.iter().enumerate() {
         let file = match File::open(library) {
             Ok(file) => file,
             Err(e) => {
-                info!(library = %library.display(), error = %e, "unable to open library");
+                warn!(library = %library.display(), error = %e, "unable to open library, no events will be collected from library");
                 continue;
             }
         };
@@ -179,70 +195,38 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .origins
             .update(&index.to_ne_bytes(), &build_id.to_bytes(), MapFlags::ANY)?;
 
-        // Only new_context and new_context_with_data use the cookie
+        // Only new_context and new_context_with_data use the cookie,
+        // though it is set for all probes for simplicity
         let opts = || UsdtOpts {
             cookie: index.into(),
             ..Default::default()
         };
 
-        if let Ok(link) = skel.progs.new_context.attach_usdt_with_opts(
-            -1, // any process
-            library,
-            "crypto_auditing",
-            "new_context",
-            opts(),
-        ) {
-            links.push(link);
+        // A library may define only a subset of the probes, so a
+        // failure to attach one of them is not fatal
+        let attached: Vec<_> = probes
+            .iter()
+            .filter_map(|&(probe, prog)| {
+                prog.attach_usdt_with_opts(
+                    -1, // any process
+                    library,
+                    "crypto_auditing",
+                    probe,
+                    opts(),
+                )
+                .inspect_err(|e| {
+                    info!(library = %library.display(), probe, error = %format_args!("{e:#}"), "unable to attach probe");
+                })
+                .ok()
+            })
+            .collect();
+
+        if attached.is_empty() {
+            warn!(library = %library.display(), "no probes attached, no events will be collected from library");
+        } else {
+            info!(library = %library.display(), attached = attached.len(), total = probes.len(), "attached probes");
         }
-        if let Ok(link) = skel.progs.word_data.attach_usdt(
-            -1, // any process
-            library,
-            "crypto_auditing",
-            "word_data",
-        ) {
-            links.push(link);
-        }
-        if let Ok(link) = skel.progs.string_data.attach_usdt(
-            -1, // any process
-            library,
-            "crypto_auditing",
-            "string_data",
-        ) {
-            links.push(link);
-        }
-        if let Ok(link) = skel.progs.blob_data.attach_usdt(
-            -1, // any process
-            library,
-            "crypto_auditing",
-            "blob_data",
-        ) {
-            links.push(link);
-        }
-        if let Ok(link) = skel.progs.data.attach_usdt(
-            -1, // any process
-            library,
-            "crypto_auditing",
-            "data",
-        ) {
-            links.push(link);
-        }
-        if let Ok(link) = skel.progs.new_context_with_data.attach_usdt_with_opts(
-            -1, // any process
-            library,
-            "crypto_auditing",
-            "new_context_with_data",
-            opts(),
-        ) {
-            links.push(link);
-        }
-        if let Ok(link) = skel.progs.release_context.attach_usdt(
-            -1, // any process
-            library,
-            "crypto_auditing",
-            "release_context",
-        ) {
-            links.push(link);
-        }
+        links.extend(attached);
     }
 
     start(async {
