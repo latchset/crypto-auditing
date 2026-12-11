@@ -386,7 +386,7 @@ impl EventGroup {
     /// `bytes` must hold a complete record, starting with
     /// `audit_event_header_st`, as received from the ring buffer;
     /// the record is not validated beyond the UTF-8 checks of keys
-    /// and string values.
+    /// and string values, and the bounds checks of value sizes.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, Box<dyn std::error::Error>> {
         let header = bytes.as_ptr() as *mut audit_event_header_st;
         let context =
@@ -431,9 +431,15 @@ impl EventGroup {
                     audit_data_type_t::AUDIT_DATA_STRING => {
                         let raw_string_data = bytes.as_ptr() as *mut audit_blob_data_event_st;
                         let key = CStr::from_ptr((*raw_string_data).base.key.as_ptr());
+                        // The size includes the terminating NUL
                         let len = (*raw_string_data).size as usize;
-                        let string = std::str::from_utf8(&(&(*raw_string_data).value)[..len - 1])?
-                            .to_string();
+                        let value = (*raw_string_data)
+                            .value
+                            .get(..len)
+                            .and_then(|value| value.split_last())
+                            .ok_or("string data size out of bounds")?
+                            .1;
+                        let string = std::str::from_utf8(value)?.to_string();
                         EventGroup {
                             context,
                             start: ktime,
@@ -448,7 +454,11 @@ impl EventGroup {
                         let raw_blob_data = bytes.as_ptr() as *mut audit_blob_data_event_st;
                         let key = CStr::from_ptr((*raw_blob_data).base.key.as_ptr());
                         let len = (*raw_blob_data).size as usize;
-                        let data = (&(*raw_blob_data).value)[..len].to_vec();
+                        let data = (*raw_blob_data)
+                            .value
+                            .get(..len)
+                            .ok_or("blob data size out of bounds")?
+                            .to_vec();
                         EventGroup {
                             context,
                             start: ktime,

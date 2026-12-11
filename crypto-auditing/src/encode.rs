@@ -337,4 +337,36 @@ mod tests {
         let blob = vec![0u8; VALUE_SIZE as usize + 1];
         assert!(blob_data(&HEADER, "key", &blob).is_err());
     }
+
+    /// Overwrites the value size of an encoded string or blob record
+    fn set_size(bytes: &mut [u8], size: u64) {
+        let offset = std::mem::offset_of!(audit_blob_data_event_st, size);
+        bytes[offset..offset + 8].copy_from_slice(&size.to_ne_bytes());
+    }
+
+    #[test]
+    fn test_invalid_size() {
+        // A string record must include the terminating NUL in its size
+        let mut bytes = string_data(&HEADER, "name", "pk::sign").unwrap();
+        set_size(&mut bytes, 0);
+        assert!(EventGroup::from_bytes(&bytes).is_err());
+        set_size(&mut bytes, VALUE_SIZE as u64 + 1);
+        assert!(EventGroup::from_bytes(&bytes).is_err());
+        set_size(&mut bytes, u64::MAX);
+        assert!(EventGroup::from_bytes(&bytes).is_err());
+
+        let mut bytes = blob_data(&HEADER, "key", &[1, 2, 3]).unwrap();
+        set_size(&mut bytes, VALUE_SIZE as u64 + 1);
+        assert!(EventGroup::from_bytes(&bytes).is_err());
+        set_size(&mut bytes, u64::MAX);
+        assert!(EventGroup::from_bytes(&bytes).is_err());
+
+        // The largest valid sizes are still accepted
+        let value = "v".repeat(VALUE_SIZE as usize - 1);
+        let bytes = string_data(&HEADER, "key", &value).unwrap();
+        assert!(EventGroup::from_bytes(&bytes).is_ok());
+        let mut bytes = blob_data(&HEADER, "key", &[]).unwrap();
+        set_size(&mut bytes, VALUE_SIZE as u64);
+        assert!(EventGroup::from_bytes(&bytes).is_ok());
+    }
 }
