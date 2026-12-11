@@ -3,7 +3,7 @@
 
 use crypto_auditing_agent_dev::*;
 
-use crypto_auditing::types::{Event, EventGroup};
+use crypto_auditing::types::{self, Event, EventGroup};
 use libc::{c_long, c_uchar, c_void};
 use probe::probe;
 use serde_cbor::de::Deserializer;
@@ -148,8 +148,13 @@ fn test_probe_composite() {
         unreachable!();
     }
     assert_eq!(groups[3].events().len(), 1);
-    if let Event::Data { key, .. } = &groups[3].events()[0] {
+    if let Event::Data {
+        key,
+        value: types::EventData::String(value),
+    } = &groups[3].events()[0]
+    {
         assert_eq!(key, "bar");
+        assert_eq!(value, "bar");
     } else {
         unreachable!();
     }
