@@ -177,9 +177,18 @@ read_user_str (void *dst, u32 size, const void *unsafe_ptr)
 	return -EINVAL;
 
       long err = bpf_copy_from_user (dst, size, unsafe_ptr);
-      if (!err)
-	((u8 *)dst)[size - 1] = '\0';
-      return err;
+      if (err < 0)
+	return err;
+
+      ((u8 *)dst)[size - 1] = '\0';
+
+      /* Return the length including the NUL, as
+       * bpf_copy_from_user_str does.
+       */
+      for (u32 i = 0; i < size; i++)
+	if (((u8 *)dst)[i] == '\0')
+	  return i + 1;
+      return size;
     }
 }
 
