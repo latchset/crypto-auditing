@@ -442,7 +442,10 @@ record_data (struct pt_regs *ctx,
 	     const struct crypto_auditing_data *array_ptr,
 	     unsigned long array_size)
 {
-  struct crypto_auditing_data events[MAX_EVENTS];
+  /* Older verifiers (before 6.3) require the stack memory passed to
+   * bpf_copy_from_user to be initialized if the size is not constant.
+   */
+  struct crypto_auditing_data events[MAX_EVENTS] = {};
   long err;
 
   if (!context)
