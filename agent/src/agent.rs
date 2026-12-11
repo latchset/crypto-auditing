@@ -21,7 +21,7 @@ use tokio::{
     time::Instant,
 };
 use tracing::{debug, info};
-use tracing_subscriber::{EnvFilter, fmt, prelude::*};
+use tracing_subscriber::{EnvFilter, filter::LevelFilter, fmt, prelude::*};
 
 mod config;
 mod log_writer;
@@ -100,7 +100,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     tracing_subscriber::registry()
         .with(fmt::layer())
-        .with(EnvFilter::from_default_env())
+        .with(
+            EnvFilter::builder()
+                .with_default_directive(LevelFilter::WARN.into())
+                .from_env_lossy(),
+        )
         .try_init()?;
 
     let mut tracer = match config.trace_file {
