@@ -184,7 +184,7 @@ event_window = 5000
 
     #[test]
     fn dist_config_file() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../dist/conf/monitor.conf");
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/config/monitor.conf");
         let config = parse_args(&["--config", path]).unwrap();
         assert_eq!(config.log_file, PathBuf::from(LOG));
         assert_eq!(config.event_window, Duration::from_secs(3));
