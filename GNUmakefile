@@ -20,9 +20,9 @@ programs = \
 	${TARGETDIR}/${PROFILE}/crau-monitor
 
 conffiles = \
-	dist/conf/agent.conf \
-	dist/conf/query.conf \
-	dist/conf/monitor.conf
+	agent/config/agent.conf \
+	log-parser/config/query.conf \
+	monitor/config/monitor.conf
 
 .PHONY: all
 all: $(programs)
@@ -44,7 +44,7 @@ install: install-programs
 	for f in $(conffiles); do \
 		install -D -m 644 -S .orig -t /etc/crypto-auditing "$$f"; \
 	done
-	install -D -m 644 -t ${DESTDIR}$(systemdsystemunitdir) dist/systemd/system/crau-agent.service
+	install -D -m 644 -t ${DESTDIR}$(systemdsystemunitdir) agent/systemd/system/crau-agent.service
 	install -d ${DESTDIR}/run/crypto-auditing
 	install -d ${DESTDIR}/var/log/crypto-auditing
 
