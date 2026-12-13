@@ -16,15 +16,11 @@ systemdsystemunitdir := $(shell pkg-config systemd --variable=systemdsystemunitd
 
 programs = \
 	${TARGETDIR}/${PROFILE}/crau-agent \
-	${TARGETDIR}/${PROFILE}/crau-client \
-	${TARGETDIR}/${PROFILE}/crau-event-broker \
 	${TARGETDIR}/${PROFILE}/crau-query \
 	${TARGETDIR}/${PROFILE}/crau-monitor
 
 conffiles = \
 	dist/conf/agent.conf \
-	dist/conf/client.conf \
-	dist/conf/event-broker.conf \
 	dist/conf/query.conf \
 	dist/conf/monitor.conf
 
@@ -49,8 +45,6 @@ install: install-programs
 		install -D -m 644 -S .orig -t /etc/crypto-auditing "$$f"; \
 	done
 	install -D -m 644 -t ${DESTDIR}$(systemdsystemunitdir) dist/systemd/system/crau-agent.service
-	install -D -m 644 -t ${DESTDIR}$(systemdsystemunitdir) dist/systemd/system/crau-event-broker.service
-	install -D -m 644 -t ${DESTDIR}$(systemdsystemunitdir) dist/systemd/system/crau-event-broker.socket
 	install -d ${DESTDIR}/run/crypto-auditing
 	install -d ${DESTDIR}/var/log/crypto-auditing
 
