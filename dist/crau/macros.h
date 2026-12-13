@@ -1,9 +1,8 @@
 /* SPDX-License-Identifier: MIT OR Unlicense */
-/* Copyright (C) 2022-2025 The crypto-auditing developers. */
+/* Copyright (C) 2022-2026 The crypto-auditing developers. */
 
-/* This file defines a set of low-level macros to insert probe points
- * used for crypto-auditing into the application programs. See
- * <crau/crau.h> for a higher-level and more ergonomic interface.
+/* This file defines a set of macros to insert probe points used for
+ * crypto-auditing into the application programs.
  *
  * Unless ENABLE_CRYPTO_AUDITING is defined, all macros turn to no-op.
  */
