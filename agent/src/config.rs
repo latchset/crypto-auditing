@@ -16,8 +16,6 @@ use tokio::time::Duration;
 #[serde(rename_all = "lowercase")]
 pub enum Format {
     Normal,
-    Packed,
-    Minimal,
 }
 
 const CONFIG: &str = "/etc/crypto-auditing/agent.conf";

@@ -71,6 +71,7 @@ extern crate pest_derive;
 mod context_tracker;
 pub mod types;
 pub use context_tracker::ContextTracker;
+pub mod cbor;
 #[cfg(any(feature = "encode", test))]
 mod encode;
 pub mod schema;

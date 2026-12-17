@@ -21,10 +21,11 @@ encode = []
 
 [dependencies]
 libc.workspace = true
+minicbor.workspace = true
+minicbor-serde.workspace = true
 pest.workspace = true
 pest_derive.workspace = true
 serde.workspace = true
-serde_cbor.workspace = true
 serde_with = { workspace = true, features = ["hex"] }
 sysinfo.workspace = true
 thiserror.workspace = true

@@ -5,7 +5,6 @@ use crate::config;
 use anyhow::{Context as _, Result, anyhow};
 use crypto_auditing::types::EventGroup;
 use probe::probe;
-use serde_cbor::{Serializer, ser::IoWrite};
 use std::mem;
 use std::path::PathBuf;
 use time::{OffsetDateTime, macros::format_description};
@@ -173,9 +172,7 @@ impl LogWriter {
 
     async fn write_event_group(&mut self, group: &EventGroup) -> Result<()> {
         let v = match self.config.format {
-            config::Format::Normal => serde_cbor::ser::to_vec(group)?,
-            config::Format::Packed => serde_cbor::ser::to_vec_packed(group)?,
-            config::Format::Minimal => to_vec_minimal(group)?,
+            config::Format::Normal => minicbor_serde::to_vec(group)?,
         };
         let len = v.len();
         self.write_all(v).await?;
@@ -201,17 +198,4 @@ impl LogWriter {
 
         Ok(())
     }
-}
-
-fn to_vec_minimal<T>(value: &T) -> Result<Vec<u8>>
-where
-    T: serde::Serialize,
-{
-    let mut vec = Vec::new();
-    value.serialize(
-        &mut Serializer::new(&mut IoWrite::new(&mut vec))
-            .packed_format()
-            .legacy_enums(),
-    )?;
-    Ok(vec)
 }
