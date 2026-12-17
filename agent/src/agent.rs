@@ -60,7 +60,7 @@ struct Tracer {
 
 impl Tracer {
     fn write(&mut self, data: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
-        let trace = serde_cbor::ser::to_vec(&(self.instant.elapsed(), data))?;
+        let trace = minicbor_serde::to_vec((self.instant.elapsed(), data))?;
         let _ = self.writer.write(&trace)?;
         self.writer.flush()?;
         Ok(())
@@ -315,7 +315,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_cbor::de::Deserializer;
+    use crypto_auditing::cbor::SequenceIter;
     use std::path::Path;
     use tokio::time::Duration;
 
@@ -332,22 +332,22 @@ mod tests {
             .join("normal");
 
         let input_file_path = fixtures_path.join("input.cborseq");
-        let input_file = std::fs::File::open(&input_file_path).expect("unable to open input file");
+        let input = std::fs::read(&input_file_path).expect("unable to read input file");
 
         // Copy metadata from the fixture and prepend it to the output
         let output_file_path = fixtures_path.join("output.cborseq");
         let expected = std::fs::read(&output_file_path).expect("unable to read output file");
-        let mut iter = Deserializer::from_reader(expected.as_slice()).into_iter::<EventGroup>();
+        let mut iter = SequenceIter::<EventGroup>::new(&expected);
         let metadata: EventGroup = iter.next().unwrap().expect("unable to read metadata");
         let mut output = Vec::new();
-        let mut v = serde_cbor::ser::to_vec(&metadata).expect("unable to serialize to CBOR");
+        let mut v = minicbor_serde::to_vec(&metadata).expect("unable to serialize to CBOR");
         output.append(&mut v);
 
-        for res in Deserializer::from_reader(&input_file).into_iter::<(Duration, Vec<u8>)>() {
+        for res in SequenceIter::<(Duration, Vec<u8>)>::new(&input) {
             let (_duration, buffer) = res.expect("unable to deserialize trace");
             let group =
                 EventGroup::from_bytes(&buffer).expect("unable to deserialize to EventGroup");
-            let mut v = serde_cbor::ser::to_vec(&group).expect("unable to serialize to CBOR");
+            let mut v = minicbor_serde::to_vec(&group).expect("unable to serialize to CBOR");
             output.append(&mut v);
         }
 

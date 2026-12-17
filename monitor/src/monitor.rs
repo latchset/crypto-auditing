@@ -2,11 +2,15 @@
 // Copyright (C) 2022-2025 The crypto-auditing developers.
 
 use anyhow::{Context as _, Result};
-use crypto_auditing::{ContextTracker, types::EventGroup};
+use crypto_auditing::{
+    ContextTracker,
+    cbor::{Error as CborError, SequenceIter},
+    types::EventGroup,
+};
 use futures::{Stream, stream::StreamExt, try_join};
 use inotify::{EventMask, EventStream, Inotify, WatchDescriptor, WatchMask};
-use serde_cbor::de::Deserializer;
 use std::fs;
+use std::io::Read;
 use std::marker;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -51,6 +55,9 @@ impl Reader {
     ) -> Result<()> {
         let mut file = fs::File::open(&self.log_file)
             .with_context(|| format!("unable to open {}", self.log_file.display()))?;
+        // Data read from the file but not yet deserialized, e.g., an
+        // incomplete item at the end of the file
+        let mut buffer = Vec::new();
 
         loop {
             tokio::select! {
@@ -60,10 +67,20 @@ impl Reader {
                         file = fs::File::open(&self.log_file).with_context(|| {
                             format!("unable to read file `{}`", self.log_file.display())
                         })?;
+                        buffer.clear();
                     }
-                    for group in Deserializer::from_reader(&mut file).into_iter::<EventGroup>() {
-                        event_sender.send(group?).await?
+                    file.read_to_end(&mut buffer)?;
+                    let mut groups = SequenceIter::<EventGroup>::new(&buffer);
+                    for group in groups.by_ref() {
+                        match group {
+                            Ok(group) => event_sender.send(group).await?,
+                            // Wait for the rest of the item to be written
+                            Err(CborError::Truncated(_)) => break,
+                            Err(e) => return Err(e.into()),
+                        }
                     }
+                    let position = groups.position();
+                    buffer.drain(..position);
                 },
                 _ = shutdown_receiver.recv() => break,
             }

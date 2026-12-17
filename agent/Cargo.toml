@@ -23,9 +23,9 @@ crypto-auditing.workspace = true
 libbpf-rs.workspace = true
 libbpf-sys.workspace = true
 libc.workspace = true
+minicbor-serde.workspace = true
 object = { workspace = true, features = ["elf", "read_core", "std"] }
 serde.workspace = true
-serde_cbor.workspace = true
 serde_with.workspace = true
 time = { workspace = true, features = ["formatting", "local-offset", "macros"] }
 tokio = { workspace = true, features = ["fs", "io-util", "macros", "net", "rt", "signal", "sync", "time"] }

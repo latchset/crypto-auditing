@@ -8,8 +8,6 @@ targets = [
 [advisories]
 db-path = "~/.cargo/advisory-db"
 db-urls = ["https://github.com/rustsec/advisory-db"]
-# we still use serde_cbor for packed CBOR format
-ignore = ["RUSTSEC-2021-0127"]
 
 [licenses]
 allow = [
@@ -21,5 +19,6 @@ allow = [
     "Unicode-3.0",
     "Unicode-DFS-2016",
     "BSD-2-Clause",
-    "BSD-3-Clause"
+    "BSD-3-Clause",
+    "BlueOak-1.0.0"
 ]

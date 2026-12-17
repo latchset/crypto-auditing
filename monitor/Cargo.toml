@@ -19,7 +19,6 @@ futures.workspace = true
 hex.workspace = true
 inotify.workspace = true
 serde = { workspace = true, features = ["rc"] }
-serde_cbor.workspace = true
 serde_json.workspace = true
 serde_with = { workspace = true, features = ["hex"] }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal"] }

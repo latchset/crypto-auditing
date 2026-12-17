@@ -3,9 +3,8 @@
 
 use crypto_auditing_agent_dev::*;
 
-use crypto_auditing::types::EventGroup;
+use crypto_auditing::{cbor::SequenceIter, types::EventGroup};
 use probe::probe;
-use serde_cbor::de::Deserializer;
 use std::env;
 use std::mem::MaybeUninit;
 use std::path::{Path, PathBuf};
@@ -118,12 +117,10 @@ fn test_probe_no_coalesce() {
     .expect("unable to exercise probe points");
     assert_eq!(result, 1);
 
-    let log_file = std::fs::File::open(&log_path)
-        .expect(&format!("unable to read file `{}`", log_path.display()));
+    let log_file =
+        std::fs::read(&log_path).expect(&format!("unable to read file `{}`", log_path.display()));
 
-    let groups: Result<Vec<_>, _> = Deserializer::from_reader(&log_file)
-        .into_iter::<EventGroup>()
-        .collect();
+    let groups: Result<Vec<_>, _> = SequenceIter::<EventGroup>::new(&log_file).collect();
     let groups = groups.expect("error deserializing");
     assert_eq!(groups.len(), 6);
     assert!(groups[0].is_metadata());

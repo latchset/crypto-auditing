@@ -24,6 +24,7 @@
 
 use crate::encode::{self, EncodeError, Header};
 use crate::types::EventGroup;
+use std::convert::Infallible;
 use std::time::Duration;
 
 /// Error returned when synthesizing a trace
@@ -32,7 +33,7 @@ pub enum TraceError {
     #[error("unable to encode record: {0}")]
     Encode(#[from] EncodeError),
     #[error("unable to serialize to CBOR: {0}")]
-    Cbor(#[from] serde_cbor::Error),
+    CborError(#[from] minicbor_serde::error::EncodeError<Infallible>),
     #[error("unable to parse record: {0}")]
     Parse(String),
 }
@@ -177,7 +178,7 @@ impl Trace {
     pub fn to_trace_file(&self) -> Result<Vec<u8>> {
         let mut output = Vec::new();
         for record in &self.records {
-            output.extend(serde_cbor::ser::to_vec(record)?);
+            output.extend(minicbor_serde::to_vec(record)?);
         }
         Ok(output)
     }
@@ -186,11 +187,11 @@ impl Trace {
     /// assuming that no coalescing happened
     pub fn to_log_file(&self) -> Result<Vec<u8>> {
         let metadata = EventGroup::metadata_with_boot_time(self.boot_time as i64);
-        let mut output = serde_cbor::ser::to_vec(&metadata)?;
+        let mut output = minicbor_serde::to_vec(&metadata)?;
         for (_, record) in &self.records {
             let group =
                 EventGroup::from_bytes(record).map_err(|e| TraceError::Parse(e.to_string()))?;
-            output.extend(serde_cbor::ser::to_vec(&group)?);
+            output.extend(minicbor_serde::to_vec(&group)?);
         }
         Ok(output)
     }
@@ -201,7 +202,6 @@ mod tests {
     use super::*;
     use crate::ContextTracker;
     use crate::schema::Schema;
-    use serde_cbor::Deserializer;
     use std::time::{SystemTime, UNIX_EPOCH};
 
     const BOOT_TIME: u64 = 1_700_000_000;
@@ -257,7 +257,7 @@ mod tests {
     #[test]
     fn test_to_log_file() {
         let log = trace().unwrap().to_log_file().unwrap();
-        let mut groups = Deserializer::from_slice(&log).into_iter::<EventGroup>();
+        let mut groups = SequenceIter::<EventGroup>::new(&log);
 
         let metadata = groups.next().unwrap().unwrap();
         assert!(metadata.is_metadata());
@@ -318,8 +318,7 @@ mod tests {
     fn test_to_trace_file() {
         let trace = trace().unwrap();
         let log = trace.to_trace_file().unwrap();
-        let records: Vec<(Duration, Vec<u8>)> = Deserializer::from_slice(&log)
-            .into_iter()
+        let records: Vec<(Duration, Vec<u8>)> = SequenceIter::<EventGroup>::new(&log)
             .collect::<std::result::Result<_, _>>()
             .unwrap();
         assert_eq!(records.len(), trace.records.len());

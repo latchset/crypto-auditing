@@ -4,13 +4,13 @@
 use anyhow::{Context as _, Result};
 use crypto_auditing::{
     ContextTracker,
+    cbor::{self, SequenceIter},
     schema::Schema,
     types::{EventData, EventGroup},
 };
 use jiff::Zoned;
 use pager::Pager;
 use serde::ser::{SerializeSeq, Serializer as _};
-use serde_cbor::de::Deserializer;
 use std::io::{self, Write};
 use std::ops::Bound;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -45,12 +45,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with(EnvFilter::from_default_env())
         .try_init()?;
 
-    let log_file = std::fs::File::open(&config.log_file)
+    let log_file = std::fs::read(&config.log_file)
         .with_context(|| format!("unable to read file `{}`", config.log_file.display()))?;
 
-    let mut groups = Deserializer::from_reader(io::BufReader::new(log_file))
-        .into_iter::<EventGroup>()
-        .peekable();
+    let mut groups = SequenceIter::<EventGroup>::new(&log_file).peekable();
 
     let metadata = if let Some(Ok(group)) = groups.peek()
         && group.is_metadata()
@@ -99,7 +97,7 @@ fn is_broken_pipe(e: &(dyn std::error::Error + 'static)) -> bool {
 // memory until the end of the log
 fn write_contexts(
     tracker: &mut ContextTracker,
-    groups: impl Iterator<Item = Result<EventGroup, serde_cbor::Error>>,
+    groups: impl Iterator<Item = Result<EventGroup, cbor::Error>>,
     event_window: Duration,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut serializer = serde_json::Serializer::pretty(io::BufWriter::new(io::stdout().lock()));
