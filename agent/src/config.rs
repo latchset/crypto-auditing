@@ -52,6 +52,16 @@ pub struct Config {
 
     /// Size of the BPF ring buffer in bytes
     pub ringbuf_size: Option<u32>,
+
+    /// Number of bytes pending in the BPF ring buffer above which the
+    /// agent is woken up; if unset, the agent is woken up on every
+    /// record
+    pub wakeup_threshold: Option<u64>,
+
+    /// Interval of polling the BPF ring buffer, when
+    /// `wakeup_threshold` is set
+    #[serde_as(as = "Option<DurationMilliSeconds<u64>>")]
+    pub poll_interval: Option<Duration>,
 }
 
 impl Default for Config {
@@ -65,6 +75,8 @@ impl Default for Config {
             max_events: None,
             trace_file: None,
             ringbuf_size: None,
+            wakeup_threshold: None,
+            poll_interval: None,
         }
     }
 }
@@ -119,6 +131,18 @@ struct Cli {
     #[arg(long, value_name = "SIZE")]
     #[serde(skip_serializing_if = "Option::is_none")]
     ringbuf_size: Option<u32>,
+
+    /// Number of bytes pending in the BPF ring buffer above which the
+    /// agent is woken up
+    #[arg(long, value_name = "SIZE")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    wakeup_threshold: Option<u64>,
+
+    /// Interval of polling the BPF ring buffer in milliseconds, when
+    /// the wakeup threshold is set
+    #[arg(long, value_name = "INTERVAL")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    poll_interval: Option<u64>,
 }
 
 fn deserialize_user<'de, D: Deserializer<'de>>(
@@ -192,6 +216,8 @@ mod tests {
         assert_eq!(config.max_events, None);
         assert_eq!(config.trace_file, None);
         assert_eq!(config.ringbuf_size, None);
+        assert_eq!(config.wakeup_threshold, None);
+        assert_eq!(config.poll_interval, None);
     }
 
     #[test]
@@ -212,6 +238,8 @@ coalesce_window = 100
 max_events = 1000000
 trace_file = "/tmp/trace"
 ringbuf_size = 262144
+wakeup_threshold = 65536
+poll_interval = 200
 "#,
         );
         let config = parse(&file, &[]).unwrap();
@@ -232,6 +260,8 @@ ringbuf_size = 262144
         assert_eq!(config.max_events, Some(1000000));
         assert_eq!(config.trace_file, Some(PathBuf::from("/tmp/trace")));
         assert_eq!(config.ringbuf_size, Some(262144));
+        assert_eq!(config.wakeup_threshold, Some(65536));
+        assert_eq!(config.poll_interval, Some(Duration::from_millis(200)));
     }
 
     #[test]
@@ -258,6 +288,10 @@ ringbuf_size = 262144
                 "/tmp/trace",
                 "--ringbuf-size",
                 "1048576",
+                "--wakeup-threshold",
+                "4096",
+                "--poll-interval",
+                "50",
             ],
         )
         .unwrap();
@@ -275,6 +309,8 @@ ringbuf_size = 262144
         assert_eq!(config.max_events, Some(10));
         assert_eq!(config.trace_file, Some(PathBuf::from("/tmp/trace")));
         assert_eq!(config.ringbuf_size, Some(1048576));
+        assert_eq!(config.wakeup_threshold, Some(4096));
+        assert_eq!(config.poll_interval, Some(Duration::from_millis(50)));
     }
 
     #[test]
