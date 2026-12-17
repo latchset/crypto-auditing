@@ -36,6 +36,23 @@ struct {
   __uint(max_entries, 256 * 1024 /* 256 KB */);
 } ringbuf SEC(".maps");
 
+/* Number of bytes pending in the ring buffer above which the consumer
+ * is woken up; 0 means waking it up on every record.  This is set by
+ * the agent before loading, and if non-zero, the agent also polls the
+ * ring buffer periodically.
+ */
+const volatile u64 wakeup_threshold = 0;
+
+static __always_inline u64
+wakeup_flags (void)
+{
+  if (!wakeup_threshold)
+    return 0;
+
+  return bpf_ringbuf_query (&ringbuf, BPF_RB_AVAIL_DATA) >= wakeup_threshold
+    ? BPF_RB_FORCE_WAKEUP : BPF_RB_NO_WAKEUP;
+}
+
 /* Origin (build-ID) of each library the probes are attached to,
  * indexed by the USDT cookie.  As a uprobe is attached to a specific
  * inode, the build-ID is fixed for the lifetime of the attachment and
@@ -123,7 +140,7 @@ record_new_context (struct pt_regs *ctx, long context, long parent)
   if (err < 0)
     DEBUG ("unable to get current executable: %ld\n", err);
 
-  bpf_ringbuf_submit (event, 0);
+  bpf_ringbuf_submit (event, wakeup_flags ());
   return 0;
 }
 
@@ -152,7 +169,7 @@ record_release_context (struct pt_regs *ctx, long context)
 			 sizeof(*event),
 			 context);
 
-  bpf_ringbuf_submit (event, 0);
+  bpf_ringbuf_submit (event, wakeup_flags ());
   return 0;
 }
 
@@ -228,7 +245,7 @@ record_word_data (struct pt_regs *ctx, long context, const char *key_ptr,
     }
   event->value = value;
 
-  bpf_ringbuf_submit (event, 0);
+  bpf_ringbuf_submit (event, wakeup_flags ());
   return 0;
 
  error:
@@ -287,11 +304,11 @@ record_string_data (struct pt_regs *ctx, long context, const char *key_ptr,
 
   event->size = (unsigned long)err;
 
-  bpf_ringbuf_submit (event, 0);
+  bpf_ringbuf_submit (event, wakeup_flags ());
   return 0;
 
  error:
-  bpf_ringbuf_discard (event, 0);
+  bpf_ringbuf_discard (event, wakeup_flags ());
   return err;
 }
 
@@ -364,11 +381,11 @@ record_blob_data (struct pt_regs *ctx, long context, const char *key_ptr)
 
   event->size = value_size;
 
-  bpf_ringbuf_submit (event, 0);
+  bpf_ringbuf_submit (event, wakeup_flags ());
   return 0;
 
  error:
-  bpf_ringbuf_discard (event, 0);
+  bpf_ringbuf_discard (event, wakeup_flags ());
   return err;
 }
 
@@ -428,11 +445,11 @@ record_blob_data_explicit (struct pt_regs *ctx, long context, const char *key_pt
 
   event->size = value_size;
 
-  bpf_ringbuf_submit (event, 0);
+  bpf_ringbuf_submit (event, wakeup_flags ());
   return 0;
 
  error:
-  bpf_ringbuf_discard (event, 0);
+  bpf_ringbuf_discard (event, wakeup_flags ());
   return err;
 }
 

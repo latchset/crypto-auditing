@@ -18,7 +18,7 @@ use std::path::Path;
 use tokio::{
     io::{Interest, unix::AsyncFd},
     sync::mpsc,
-    time::Instant,
+    time::{Duration, Instant, Interval, MissedTickBehavior},
 };
 use tracing::{debug, info, warn};
 use tracing_subscriber::{EnvFilter, filter::LevelFilter, fmt, prelude::*};
@@ -31,6 +31,20 @@ mod skel {
     include!(concat!(env!("OUT_DIR"), "/audit.skel.rs"));
 }
 use skel::*;
+
+/// Default interval of polling the BPF ring buffer, when the wakeup
+/// threshold is set
+const DEFAULT_POLL_INTERVAL: Duration = Duration::from_millis(100);
+
+/// Waits for the next tick of `interval`, or forever if it is unset
+async fn tick(interval: &mut Option<Interval>) {
+    match interval {
+        Some(interval) => {
+            interval.tick().await;
+        }
+        None => std::future::pending().await,
+    }
+}
 
 fn bump_memlock_rlimit() -> Result<()> {
     let rlimit = libc::rlimit {
@@ -137,6 +151,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .maps
         .origins
         .set_max_entries(config.library.len().try_into()?)?;
+    if let Some(threshold) = config.wakeup_threshold {
+        open_skel
+            .maps
+            .rodata_data
+            .as_deref_mut()
+            .expect("rodata is not memory mapped")
+            .wakeup_threshold = threshold;
+    }
     open_skel.progs.string_data.set_flags(BPF_F_SLEEPABLE);
     open_skel.progs.word_data.set_flags(BPF_F_SLEEPABLE);
     open_skel.progs.blob_data.set_flags(BPF_F_SLEEPABLE);
@@ -262,6 +284,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let pid = unsafe { libc::getpid() };
         let mut writer = log_writer::LogWriter::from_config(&config).await?;
         let mut groups = Vec::new();
+
+        // With the wakeup threshold, the BPF program does not wake us
+        // up until enough data is pending; poll the ring buffer
+        // periodically so that events are not delayed indefinitely
+        let mut poll_interval = config.wakeup_threshold.map(|_| {
+            let mut interval =
+                tokio::time::interval(config.poll_interval.unwrap_or(DEFAULT_POLL_INTERVAL));
+            interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
+            interval
+        });
 
         loop {
             tokio::select! {
